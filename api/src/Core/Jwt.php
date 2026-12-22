@@ -52,7 +52,7 @@ final class Jwt
 
     private static function secret(): string
     {
-        $secret = Env::get('JWT_SECRET', '');
+        $secret = Env::get('JWT_SECRET', 'sara777_live_jwt_secret_key_change_in_production_2026');
         if ($secret === '' || strlen($secret) < 16) {
             throw new RuntimeException('JWT_SECRET must be configured (min 16 chars)');
         }

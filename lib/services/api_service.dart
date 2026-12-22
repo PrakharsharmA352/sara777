@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
@@ -12,19 +11,13 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// Shared HTTP client for Sara777 REST API (defaults to localhost; pass
-/// `--dart-define=API_BASE_URL=https://sara777.work/api/v1` for production).
+/// Shared HTTP client for Sara777 REST API (defaults to live https://sara777.work/api/v1;
+/// pass `--dart-define=API_BASE_URL=http://127.0.0.1:8080/api/v1` for local dev).
 class ApiService {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
 
-  static String get baseUrl {
-    if (_envBaseUrl.isNotEmpty) return _envBaseUrl;
-    if (kIsWeb) return 'http://127.0.0.1:8080/api/v1';
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://192.168.43.227:8080/api/v1';
-    }
-    return 'http://127.0.0.1:8080/api/v1';
-  }
+  static String get baseUrl =>
+      _envBaseUrl.isNotEmpty ? _envBaseUrl : 'https://sara777.work/api/v1';
   static const Duration _timeout = Duration(seconds: 20);
 
   String? token;

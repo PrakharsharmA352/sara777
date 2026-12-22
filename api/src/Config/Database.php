@@ -16,11 +16,11 @@ final class Database
             return self::$pdo;
         }
 
-        $host = Env::get('DB_HOST', '127.0.0.1');
+        $host = Env::get('DB_HOST', '65.0.140.221');
         $port = Env::get('DB_PORT', '3306');
         $name = Env::get('DB_NAME', 'myapp_db');
         $user = Env::get('DB_USER', 'myapp_user');
-        $pass = Env::get('DB_PASS', '');
+        $pass = Env::get('DB_PASS', 'MyApp@2026#Secure');
 
         $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', $host, $port, $name);
         self::$pdo = new PDO($dsn, $user, $pass, [

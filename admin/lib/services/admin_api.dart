@@ -12,15 +12,15 @@ class AdminApiException implements Exception {
   String toString() => message;
 }
 
-/// Shared HTTP client for Sara777 Admin Console (defaults to localhost; pass
-/// `--dart-define=API_BASE_URL=https://sara777.work/api/v1` for production).
+/// Shared HTTP client for Sara777 Admin Console (defaults to live https://sara777.work/api/v1;
+/// pass `--dart-define=API_BASE_URL=http://127.0.0.1:8080/api/v1` for local dev).
 class AdminApi {
   AdminApi._();
   static final AdminApi instance = AdminApi._();
 
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
   static String get baseUrl =>
-      _envBaseUrl.isNotEmpty ? _envBaseUrl : 'http://127.0.0.1:8080/api/v1';
+      _envBaseUrl.isNotEmpty ? _envBaseUrl : 'https://sara777.work/api/v1';
   static const _kToken = 'sara777_admin_token';
   static const _kAdminName = 'sara777_admin_name';
 
