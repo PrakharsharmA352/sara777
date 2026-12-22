@@ -1,0 +1,307 @@
+import 'package:flutter/material.dart';
+
+import '../services/admin_api.dart';
+import '../theme/app_theme.dart';
+import '../widgets/dashboard_cards.dart';
+
+class UserManagementScreen extends StatefulWidget {
+  const UserManagementScreen({super.key});
+
+  @override
+  State<UserManagementScreen> createState() => _UserManagementScreenState();
+}
+
+class _UserManagementScreenState extends State<UserManagementScreen> {
+  final _searchController = TextEditingController();
+  bool _loading = true;
+  int _page = 1;
+  int _total = 0;
+  List<Map<String, dynamic>> _users = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final data = await AdminApi.instance.get('/admin/users', query: {
+        'q': _searchController.text.trim(),
+        'page': '$_page',
+        'limit': '25',
+      });
+      if (data is Map && mounted) {
+        setState(() {
+          _total = int.tryParse('${data['total'] ?? 0}') ?? 0;
+          _users = ((data['items'] as List?) ?? []).cast<Map<String, dynamic>>();
+        });
+      }
+    } catch (e) {
+      _toast('$e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _toggle(int id, String field) async {
+    try {
+      await AdminApi.instance.patch('/admin/users/$id/toggle', {'field': field});
+      await _load();
+    } catch (e) {
+      _toast('$e');
+    }
+  }
+
+  Future<void> _openAdjustDialog(Map<String, dynamic> user) async {
+    final amtCtrl = TextEditingController();
+    final remarkCtrl = TextEditingController(text: 'Admin manual adjustment');
+    String direction = 'credit';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('${user['name']} (₹${user['wallet_balance']})'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: direction,
+                items: const [
+                  DropdownMenuItem(value: 'credit', child: Text('Credit (+)')),
+                  DropdownMenuItem(value: 'debit', child: Text('Debit (-)')),
+                ],
+                onChanged: (v) => setDlg(() => direction = v ?? 'credit'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: amtCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Amount (₹)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: remarkCtrl,
+                decoration: const InputDecoration(labelText: 'Remark'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+                if (amt <= 0) return;
+                Navigator.of(ctx).pop();
+                try {
+                  await AdminApi.instance.post('/admin/users/${user['id']}/adjust-balance', {
+                    'direction': direction,
+                    'amount': amt,
+                    'remark': remarkCtrl.text.trim(),
+                  });
+                  _toast('Balance updated');
+                  _load();
+                } catch (e) {
+                  _toast('$e');
+                }
+              },
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text('USER LIST', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            Row(
+              children: [
+                IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded, size: 20)),
+                const Text('Dashboard / User Management', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Container(
+          decoration: skoteCardDecoration(),
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const Text('Search:', style: TextStyle(fontSize: 13)),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 220,
+                    child: TextField(
+                      controller: _searchController,
+                      onSubmitted: (_) {
+                        _page = 1;
+                        _load();
+                      },
+                      style: const TextStyle(fontSize: 13),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: 'Name or mobile',
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () {
+                      _page = 1;
+                      _load();
+                    },
+                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                    child: const Text('Find'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (_loading)
+                const Center(child: Padding(padding: EdgeInsets.all(30), child: CircularProgressIndicator()))
+              else
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 850),
+                    child: Table(
+                      border: TableBorder.all(color: AppColors.borderLight, width: 1),
+                      columnWidths: const {
+                        0: FixedColumnWidth(55),
+                        1: FlexColumnWidth(2),
+                        2: FlexColumnWidth(1.6),
+                        3: FlexColumnWidth(1.6),
+                        4: FlexColumnWidth(1.2),
+                        5: FlexColumnWidth(1),
+                        6: FlexColumnWidth(1),
+                        7: FixedColumnWidth(90),
+                      },
+                      children: [
+                        TableRow(
+                          decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
+                          children: [
+                            _th('#'),
+                            _th('User Name'),
+                            _th('Mobile'),
+                            _th('Date'),
+                            _th('Balance'),
+                            _th('Bet'),
+                            _th('Status'),
+                            _th('Action'),
+                          ],
+                        ),
+                        ..._users.map((u) {
+                          final id = int.tryParse('${u['id']}') ?? 0;
+                          final canBet = u['can_bet'] == 1 || u['can_bet'] == true;
+                          final isActive = u['is_active'] == 1 || u['is_active'] == true;
+                          return TableRow(
+                            children: [
+                              _td(Text('$id', style: const TextStyle(fontSize: 13))),
+                              _td(Text(
+                                '${u['name'] ?? ''}',
+                                style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
+                              )),
+                              _td(Text('${u['mobile'] ?? ''}', style: const TextStyle(fontSize: 13))),
+                              _td(Text('${u['created_at'] ?? ''}', style: const TextStyle(fontSize: 12.5))),
+                              _td(Text('₹${u['wallet_balance'] ?? 0}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                              _td(_toggleButton(canBet, () => _toggle(id, 'can_bet'))),
+                              _td(_toggleButton(isActive, () => _toggle(id, 'is_active'))),
+                              _td(
+                                IconButton(
+                                  tooltip: 'Adjust Balance',
+                                  onPressed: () => _openAdjustDialog(u),
+                                  icon: const Icon(Icons.account_balance_wallet_outlined, color: AppColors.primary, size: 19),
+                                ),
+                              ),
+                            ],
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Total $_total users (Page $_page)', style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                  Row(
+                    children: [
+                      OutlinedButton(
+                        onPressed: _page > 1
+                            ? () {
+                                _page--;
+                                _load();
+                              }
+                            : null,
+                        child: const Text('Previous'),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: (_page * 25) < _total
+                            ? () {
+                                _page++;
+                                _load();
+                              }
+                            : null,
+                        child: const Text('Next'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _toggleButton(bool active, VoidCallback onTap) => OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: active ? AppColors.success : AppColors.danger,
+          side: BorderSide(color: active ? AppColors.success : AppColors.danger),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          minimumSize: const Size(48, 28),
+        ),
+        child: Text(active ? 'Yes' : 'No', style: const TextStyle(fontSize: 12)),
+      );
+
+  Widget _th(String text) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      );
+
+  Widget _td(Widget child) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Align(alignment: Alignment.centerLeft, child: child),
+      );
+}

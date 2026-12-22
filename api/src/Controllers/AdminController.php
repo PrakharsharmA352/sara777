@@ -1,0 +1,676 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Config\Database;
+use App\Core\GameSettlementHelper;
+use App\Core\LedgerService;
+use App\Core\Request;
+use App\Core\Response;
+use Throwable;
+
+final class AdminController
+{
+    public function dashboard(Request $req): never
+    {
+        $pdo = Database::pdo();
+        $date = $req->query('date', date('Y-m-d'));
+        $marketId = $req->queryInt('market_id', 0);
+        $session = strtolower($req->query('session', 'open'));
+
+        $kpis = [
+            'users' => (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn(),
+            'today_registration' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE DATE(created_at) = CURDATE()')->fetchColumn(),
+            'today_new_users_deposit' => (int) $pdo->query(
+                'SELECT COUNT(DISTINCT w.user_id) FROM wallet_requests w
+                 INNER JOIN users u ON u.id = w.user_id
+                 WHERE w.type = "deposit" AND w.status = "approved"
+                   AND DATE(w.created_at) = CURDATE() AND DATE(u.created_at) = CURDATE()'
+            )->fetchColumn(),
+            'players_today' => (int) $pdo->query('SELECT COUNT(DISTINCT user_id) FROM bids WHERE bid_date = CURDATE()')->fetchColumn(),
+            'login_today' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE DATE(last_login_at) = CURDATE()')->fetchColumn(),
+        ];
+
+        // Single Ank (0-9) breakdown
+        $ankSql = 'SELECT number_val, COALESCE(SUM(points), 0) AS total_points
+                   FROM bids
+                   WHERE bid_date = ? AND mode_key IN ("single_digits", "single_digits_bulk")
+                     AND status != "reverted"';
+        $ankArgs = [$date];
+        if ($marketId > 0) {
+            $ankSql .= ' AND market_id = ?';
+            $ankArgs[] = $marketId;
+        }
+        if (in_array($session, ['open', 'close'], true)) {
+            $ankSql .= ' AND session = ?';
+            $ankArgs[] = $session;
+        }
+        $ankSql .= ' GROUP BY number_val';
+        $ankSt = $pdo->prepare($ankSql);
+        $ankSt->execute($ankArgs);
+
+        $singleAnk = array_fill(0, 10, 0.0);
+        foreach ($ankSt->fetchAll() as $r) {
+            $d = (int) $r['number_val'];
+            if ($d >= 0 && $d <= 9) {
+                $singleAnk[$d] = (float) $r['total_points'];
+            }
+        }
+
+        // Financial Summary for date (and optional market_id)
+        $finSql = 'SELECT COALESCE(SUM(points), 0) AS total_bid, COALESCE(SUM(won_amount), 0) AS total_win
+                   FROM bids WHERE bid_date = ? AND status != "reverted"';
+        $finArgs = [$date];
+        if ($marketId > 0) {
+            $finSql .= ' AND market_id = ?';
+            $finArgs[] = $marketId;
+        }
+        $finSt = $pdo->prepare($finSql);
+        $finSt->execute($finArgs);
+        $fin = $finSt->fetch();
+        $totalBid = (float) ($fin['total_bid'] ?? 0);
+        $totalWin = (float) ($fin['total_win'] ?? 0);
+
+        $wSt = $pdo->prepare(
+            'SELECT
+               COALESCE(SUM(CASE WHEN type = "withdraw" AND status = "pending" THEN amount ELSE 0 END), 0) AS withdraw_pending,
+               COALESCE(SUM(CASE WHEN type = "deposit" AND status = "approved" AND method = "upi_auto" THEN amount ELSE 0 END), 0) AS upi_deposit,
+               COALESCE(SUM(CASE WHEN type = "deposit" AND status = "approved" AND method != "upi_auto" THEN amount ELSE 0 END), 0) AS manual_deposit
+             FROM wallet_requests WHERE DATE(created_at) = ?'
+        );
+        $wSt->execute([$date]);
+        $wRow = $wSt->fetch();
+
+        $recentDeposits = $pdo->query(
+            'SELECT w.id, u.name AS user_name, u.mobile, w.amount, w.status, w.created_at
+             FROM wallet_requests w
+             INNER JOIN users u ON u.id = w.user_id
+             WHERE w.type = "deposit"
+             ORDER BY w.id DESC LIMIT 20'
+        )->fetchAll();
+
+        $markets = $pdo->query('SELECT id, name, open_time, close_time, is_active FROM markets ORDER BY sort_order ASC, id ASC')->fetchAll();
+
+        Response::ok([
+            'kpis' => $kpis,
+            'markets' => $markets,
+            'single_ank' => $singleAnk,
+            'financial_summary' => [
+                'total_bid_amount' => $totalBid,
+                'total_winning_amount' => $totalWin,
+                'total_profit_amount' => round($totalBid - $totalWin, 2),
+                'withdraw_request_pending' => (float) ($wRow['withdraw_pending'] ?? 0),
+                'total_deposit_upi' => (float) ($wRow['upi_deposit'] ?? 0),
+                'add_funds_manual' => (float) ($wRow['manual_deposit'] ?? 0),
+            ],
+            'recent_deposits' => $recentDeposits,
+        ]);
+    }
+
+    public function users(Request $req): never
+    {
+        $q = $req->query('q');
+        $page = max(1, $req->queryInt('page', 1));
+        $limit = min(100, max(10, $req->queryInt('limit', 25)));
+        $offset = ($page - 1) * $limit;
+
+        $where = '';
+        $args = [];
+        if ($q !== '') {
+            $where = 'WHERE name LIKE ? OR mobile LIKE ?';
+            $args = ["%$q%", "%$q%"];
+        }
+
+        $pdo = Database::pdo();
+        $cSt = $pdo->prepare("SELECT COUNT(*) FROM users $where");
+        $cSt->execute($args);
+        $total = (int) $cSt->fetchColumn();
+
+        $st = $pdo->prepare(
+            "SELECT id, name, mobile, email, wallet_balance, can_bet, is_active, last_login_at, created_at
+             FROM users $where ORDER BY id DESC LIMIT $limit OFFSET $offset"
+        );
+        $st->execute($args);
+
+        Response::ok([
+            'total' => $total,
+            'page' => $page,
+            'limit' => $limit,
+            'items' => $st->fetchAll(),
+        ]);
+    }
+
+    public function toggleUser(Request $req, array $params): never
+    {
+        $userId = (int) ($params['id'] ?? 0);
+        $field = $req->str('field'); // 'can_bet' or 'is_active'
+        if ($userId <= 0 || !in_array($field, ['can_bet', 'is_active'], true)) {
+            Response::error('Invalid user id or toggle field', 422);
+        }
+
+        $pdo = Database::pdo();
+        $pdo->prepare("UPDATE users SET $field = NOT $field WHERE id = ?")->execute([$userId]);
+        $st = $pdo->prepare('SELECT id, can_bet, is_active FROM users WHERE id = ? LIMIT 1');
+        $st->execute([$userId]);
+        $row = $st->fetch();
+        if (!$row) {
+            Response::error('User not found', 404);
+        }
+        Response::ok($row, 'User status updated');
+    }
+
+    public function adjustBalance(Request $req, array $params): never
+    {
+        $userId = (int) ($params['id'] ?? 0);
+        $direction = strtolower($req->str('direction')); // 'credit' | 'debit'
+        $amount = round((float) ($req->body()['amount'] ?? 0), 2);
+        $remark = $req->str('remark', 'Admin balance adjustment');
+
+        if ($userId <= 0 || !in_array($direction, ['credit', 'debit'], true) || $amount <= 0) {
+            Response::error('Valid user id, direction, and positive amount are required', 422);
+        }
+
+        try {
+            $after = Database::transaction(
+                fn($tx) => LedgerService::apply($tx, $userId, $direction, 'admin', $amount, $remark)
+            );
+            Response::ok(['user_id' => $userId, 'wallet_balance' => $after], 'Balance adjusted');
+        } catch (Throwable $e) {
+            Response::error($e->getMessage(), 400);
+        }
+    }
+
+    public function listMarkets(Request $req): never
+    {
+        $rows = Database::pdo()->query('SELECT * FROM markets ORDER BY sort_order ASC, id ASC')->fetchAll();
+        Response::ok($rows);
+    }
+
+    public function saveMarket(Request $req): never
+    {
+        $body = $req->body();
+        $id = (int) ($body['id'] ?? 0);
+        $name = strtoupper($req->str('name'));
+        $openTime = $req->str('open_time');
+        $closeTime = $req->str('close_time');
+        $isActive = isset($body['is_active']) ? ((bool) $body['is_active'] ? 1 : 0) : 1;
+        $sortOrder = (int) ($body['sort_order'] ?? 0);
+
+        if ($name === '' || $openTime === '' || $closeTime === '') {
+            Response::error('name, open_time, and close_time are required', 422);
+        }
+
+        $pdo = Database::pdo();
+        if ($id > 0) {
+            $pdo->prepare(
+                'UPDATE markets SET name = ?, open_time = ?, close_time = ?, is_active = ?, sort_order = ? WHERE id = ?'
+            )->execute([$name, $openTime, $closeTime, $isActive, $sortOrder, $id]);
+            Response::ok(['id' => $id], 'Market updated');
+        }
+
+        $pdo->prepare(
+            'INSERT INTO markets (name, open_time, close_time, is_active, sort_order) VALUES (?, ?, ?, ?, ?)'
+        )->execute([$name, $openTime, $closeTime, $isActive, $sortOrder]);
+        Response::ok(['id' => (int) $pdo->lastInsertId()], 'Market created', 201);
+    }
+
+    public function updateRate(Request $req): never
+    {
+        $modeKey = $req->str('mode_key');
+        $minBid = round((float) ($req->body()['min_bid'] ?? 10), 2);
+        $payout = round((float) ($req->body()['payout_amount'] ?? 0), 2);
+
+        if ($modeKey === '' || $payout <= 0) {
+            Response::error('mode_key and positive payout_amount are required', 422);
+        }
+
+        $st = Database::pdo()->prepare('UPDATE game_rates SET min_bid = ?, payout_amount = ? WHERE mode_key = ?');
+        $st->execute([$minBid, $payout, $modeKey]);
+        Response::ok(null, 'Rate updated');
+    }
+
+    public function results(Request $req): never
+    {
+        $date = $req->query('date', date('Y-m-d'));
+        $st = Database::pdo()->prepare(
+            'SELECT r.*, m.name AS market_name
+             FROM market_results r
+             INNER JOIN markets m ON m.id = r.market_id
+             WHERE r.result_date = ?
+             ORDER BY r.id DESC'
+        );
+        $st->execute([$date]);
+        Response::ok($st->fetchAll());
+    }
+
+    public function declareResult(Request $req): never
+    {
+        $body = $req->body();
+        $marketId = (int) ($body['market_id'] ?? 0);
+        $resultDate = $req->str('result_date', date('Y-m-d'));
+        $session = strtolower($req->str('session')); // 'open' | 'close'
+        $panna = $req->str('panna');
+        $preview = (bool) ($body['preview'] ?? false);
+
+        if ($marketId <= 0 || !in_array($session, ['open', 'close'], true)) {
+            Response::error('Valid market_id and session (open/close) are required', 422);
+        }
+
+        $digit = GameSettlementHelper::digitFromPanna($panna);
+        if ($digit === null) {
+            Response::error('Panna must be a 3-digit number', 422);
+        }
+
+        try {
+            $summary = Database::transaction(function ($tx) use ($marketId, $resultDate, $session, $panna, $digit, $preview): array {
+                $rSt = $tx->prepare('SELECT * FROM market_results WHERE market_id = ? AND result_date = ? FOR UPDATE');
+                $rSt->execute([$marketId, $resultDate]);
+                $existing = $rSt->fetch() ?: [
+                    'market_id' => $marketId,
+                    'result_date' => $resultDate,
+                    'open_panna' => null,
+                    'open_digit' => null,
+                    'close_digit' => null,
+                    'close_panna' => null,
+                ];
+
+                if ($session === 'open') {
+                    $existing['open_panna'] = $panna;
+                    $existing['open_digit'] = $digit;
+                } else {
+                    $existing['close_panna'] = $panna;
+                    $existing['close_digit'] = $digit;
+                }
+
+                // Load payout multipliers
+                $rateRows = $tx->query('SELECT mode_key, base_amount, payout_amount FROM game_rates')->fetchAll();
+                $multipliers = [];
+                foreach ($rateRows as $r) {
+                    $base = max(1.0, (float) $r['base_amount']);
+                    $multipliers[$r['mode_key']] = (float) $r['payout_amount'] / $base;
+                }
+
+                $bSt = $tx->prepare(
+                    'SELECT b.*, u.name AS user_name, u.mobile
+                     FROM bids b
+                     INNER JOIN users u ON u.id = b.user_id
+                     WHERE b.market_id = ? AND b.bid_date = ? AND b.status = "pending"
+                     FOR UPDATE'
+                );
+                $bSt->execute([$marketId, $resultDate]);
+                $pendingBids = $bSt->fetchAll();
+
+                $winners = [];
+                $totalBidAmt = 0.0;
+                $totalWinAmt = 0.0;
+                $loserIds = [];
+
+                foreach ($pendingBids as $bid) {
+                    $isSessionSpecific = !in_array($bid['mode_key'], ['jodi', 'jodi_bulk', 'red_jodi', 'jodi_family', 'half_sangam', 'full_sangam'], true);
+                    if ($isSessionSpecific && $bid['session'] !== $session) {
+                        continue;
+                    }
+                    if (!$isSessionSpecific && $session !== 'close') {
+                        continue;
+                    }
+
+                    $pts = (float) $bid['points'];
+                    $totalBidAmt += $pts;
+
+                    if (GameSettlementHelper::isWinningBid($bid, $existing, $session)) {
+                        $mult = $multipliers[$bid['mode_key']] ?? 1.0;
+                        $won = round($pts * $mult, 2);
+                        $totalWinAmt += $won;
+                        $winners[] = [
+                            'bid_id' => (int) $bid['id'],
+                            'user_id' => (int) $bid['user_id'],
+                            'user_name' => $bid['user_name'],
+                            'mobile' => $bid['mobile'],
+                            'mode_key' => $bid['mode_key'],
+                            'number_val' => $bid['number_val'],
+                            'points' => $pts,
+                            'won_amount' => $won,
+                        ];
+                    } else {
+                        $loserIds[] = (int) $bid['id'];
+                    }
+                }
+
+                if ($preview) {
+                    return [
+                        'preview' => true,
+                        'digit' => $digit,
+                        'total_bid_amount' => round($totalBidAmt, 2),
+                        'total_winning_amount' => round($totalWinAmt, 2),
+                        'winners' => $winners,
+                    ];
+                }
+
+                if ($session === 'open') {
+                    $tx->prepare(
+                        'INSERT INTO market_results (market_id, result_date, open_panna, open_digit, open_declared_at)
+                         VALUES (?, ?, ?, ?, NOW())
+                         ON DUPLICATE KEY UPDATE open_panna = VALUES(open_panna), open_digit = VALUES(open_digit), open_declared_at = NOW()'
+                    )->execute([$marketId, $resultDate, $panna, $digit]);
+                } else {
+                    $tx->prepare(
+                        'INSERT INTO market_results (market_id, result_date, close_panna, close_digit, close_declared_at)
+                         VALUES (?, ?, ?, ?, NOW())
+                         ON DUPLICATE KEY UPDATE close_panna = VALUES(close_panna), close_digit = VALUES(close_digit), close_declared_at = NOW()'
+                    )->execute([$marketId, $resultDate, $panna, $digit]);
+                }
+
+                $updWin = $tx->prepare('UPDATE bids SET status = "won", won_amount = ? WHERE id = ?');
+                foreach ($winners as $w) {
+                    $updWin->execute([$w['won_amount'], $w['bid_id']]);
+                    LedgerService::apply(
+                        $tx,
+                        $w['user_id'],
+                        'credit',
+                        'win',
+                        $w['won_amount'],
+                        "Winning payout for bid #{$w['bid_id']}",
+                        $w['bid_id']
+                    );
+                }
+
+                if (count($loserIds) > 0) {
+                    $placeholders = implode(',', array_fill(0, count($loserIds), '?'));
+                    $tx->prepare("UPDATE bids SET status = 'lost' WHERE id IN ($placeholders)")->execute($loserIds);
+                }
+
+                return [
+                    'preview' => false,
+                    'digit' => $digit,
+                    'winners_count' => count($winners),
+                    'total_winning_amount' => round($totalWinAmt, 2),
+                ];
+            });
+
+            Response::ok($summary, $preview ? 'Winning preview generated' : 'Result declared and winners credited');
+        } catch (Throwable $e) {
+            Response::error($e->getMessage(), 400);
+        }
+    }
+
+    public function revertBids(Request $req): never
+    {
+        $marketId = (int) ($req->body()['market_id'] ?? 0);
+        $resultDate = $req->str('result_date', date('Y-m-d'));
+        $session = strtolower($req->str('session', 'open'));
+
+        if ($marketId <= 0 || !in_array($session, ['open', 'close'], true)) {
+            Response::error('Valid market_id and session are required', 422);
+        }
+
+        try {
+            $count = Database::transaction(function ($tx) use ($marketId, $resultDate, $session): int {
+                $jodiSangam = '"jodi","jodi_bulk","red_jodi","jodi_family","half_sangam","full_sangam"';
+                if ($session === 'close') {
+                    $cond = "(session = 'close' OR mode_key IN ($jodiSangam))";
+                } else {
+                    $cond = "(session = 'open' AND mode_key NOT IN ($jodiSangam))";
+                }
+
+                $st = $tx->prepare(
+                    "SELECT id, user_id, points, won_amount, status
+                     FROM bids
+                     WHERE market_id = ? AND bid_date = ? AND $cond AND status != 'reverted'
+                     FOR UPDATE"
+                );
+                $st->execute([$marketId, $resultDate]);
+                $bids = $st->fetchAll();
+
+                $upd = $tx->prepare('UPDATE bids SET status = "reverted", won_amount = 0 WHERE id = ?');
+                foreach ($bids as $b) {
+                    $bidId = (int) $b['id'];
+                    $uid = (int) $b['user_id'];
+                    if ($b['status'] === 'won' && (float) $b['won_amount'] > 0) {
+                        LedgerService::apply(
+                            $tx,
+                            $uid,
+                            'debit',
+                            'bid_revert',
+                            (float) $b['won_amount'],
+                            "Revert winning payout for bid #$bidId",
+                            $bidId
+                        );
+                    }
+                    LedgerService::apply(
+                        $tx,
+                        $uid,
+                        'credit',
+                        'bid_revert',
+                        (float) $b['points'],
+                        "Refund reverted bid #$bidId",
+                        $bidId
+                    );
+                    $upd->execute([$bidId]);
+                }
+
+                if ($session === 'open') {
+                    $tx->prepare('UPDATE market_results SET open_panna = NULL, open_digit = NULL, open_declared_at = NULL WHERE market_id = ? AND result_date = ?')
+                        ->execute([$marketId, $resultDate]);
+                } else {
+                    $tx->prepare('UPDATE market_results SET close_panna = NULL, close_digit = NULL, close_declared_at = NULL WHERE market_id = ? AND result_date = ?')
+                        ->execute([$marketId, $resultDate]);
+                }
+
+                return count($bids);
+            });
+
+            Response::ok(['reverted_count' => $count], 'Bids reverted and points refunded');
+        } catch (Throwable $e) {
+            Response::error($e->getMessage(), 400);
+        }
+    }
+
+    public function walletRequests(Request $req): never
+    {
+        $type = $req->query('type');
+        $status = $req->query('status');
+        $sql = 'SELECT w.*, u.name AS user_name, u.mobile
+                FROM wallet_requests w
+                INNER JOIN users u ON u.id = w.user_id
+                WHERE 1=1';
+        $args = [];
+
+        if (in_array($type, ['deposit', 'withdraw'], true)) {
+            $sql .= ' AND w.type = ?';
+            $args[] = $type;
+        }
+        if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
+            $sql .= ' AND w.status = ?';
+            $args[] = $status;
+        }
+        $sql .= ' ORDER BY w.id DESC LIMIT 100';
+
+        $st = Database::pdo()->prepare($sql);
+        $st->execute($args);
+        Response::ok($st->fetchAll());
+    }
+
+    public function winningPrediction(Request $req): never
+    {
+        $date = $req->query('date', date('Y-m-d'));
+        $marketId = $req->queryInt('market_id', 0);
+        $session = strtolower($req->query('session', 'open'));
+        $openPanna = $req->query('open_panna');
+        $closePanna = $req->query('close_panna');
+
+        if ($marketId <= 0 || !in_array($session, ['open', 'close'], true)) {
+            Response::error('market_id and session (open/close) are required', 422);
+        }
+
+        $openDigit = GameSettlementHelper::digitFromPanna($openPanna);
+        $closeDigit = GameSettlementHelper::digitFromPanna($closePanna);
+        if ($openDigit === null) {
+            Response::error('Valid 3-digit open_panna is required', 422);
+        }
+        if ($session === 'close' && $closeDigit === null) {
+            Response::error('Valid 3-digit close_panna is required for close prediction', 422);
+        }
+
+        $pdo = Database::pdo();
+        $rateRows = $pdo->query('SELECT mode_key, base_amount, payout_amount FROM game_rates')->fetchAll();
+        $multipliers = [];
+        foreach ($rateRows as $r) {
+            $multipliers[$r['mode_key']] = (float) $r['payout_amount'] / max(1.0, (float) $r['base_amount']);
+        }
+
+        $bSt = $pdo->prepare(
+            'SELECT b.*, u.name AS user_name, u.mobile
+             FROM bids b
+             INNER JOIN users u ON u.id = b.user_id
+             WHERE b.market_id = ? AND b.bid_date = ? AND b.status != "reverted"'
+        );
+        $bSt->execute([$marketId, $date]);
+        $allBids = $bSt->fetchAll();
+
+        $simResult = [
+            'open_panna' => $openPanna,
+            'open_digit' => $openDigit,
+            'close_panna' => $closePanna !== '' ? $closePanna : null,
+            'close_digit' => $closeDigit,
+        ];
+
+        $winners = [];
+        $totalBid = 0.0;
+        $totalWin = 0.0;
+        foreach ($allBids as $bid) {
+            $isSessionSpecific = !in_array($bid['mode_key'], ['jodi', 'jodi_bulk', 'red_jodi', 'jodi_family', 'half_sangam', 'full_sangam'], true);
+            if ($isSessionSpecific && $bid['session'] !== $session) {
+                continue;
+            }
+            if (!$isSessionSpecific && $session !== 'close') {
+                continue;
+            }
+            $pts = (float) $bid['points'];
+            $totalBid += $pts;
+            if (GameSettlementHelper::isWinningBid($bid, $simResult, $session)) {
+                $won = round($pts * ($multipliers[$bid['mode_key']] ?? 1.0), 2);
+                $totalWin += $won;
+                $winners[] = [
+                    'bid_id' => (int) $bid['id'],
+                    'date' => $bid['bid_date'],
+                    'user_name' => $bid['user_name'],
+                    'mobile' => $bid['mobile'],
+                    'mode_key' => $bid['mode_key'],
+                    'session' => $bid['session'],
+                    'open_panna' => $openPanna,
+                    'open_digit' => $openDigit,
+                    'close_digit' => $closeDigit ?? '-',
+                    'close_panna' => $closePanna !== '' ? $closePanna : '-',
+                    'points' => $pts,
+                    'won_amount' => $won,
+                ];
+            }
+        }
+
+        Response::ok([
+            'total_bid_amount' => round($totalBid, 2),
+            'total_winning_amount' => round($totalWin, 2),
+            'items' => $winners,
+        ]);
+    }
+
+    public function processWalletRequest(Request $req, array $params): never
+    {
+        $reqId = (int) ($params['id'] ?? 0);
+        $action = strtolower($req->str('action')); // 'approve' | 'reject'
+        $note = $req->str('admin_note');
+
+        if ($reqId <= 0 || !in_array($action, ['approve', 'reject'], true)) {
+            Response::error('Valid request id and action (approve/reject) are required', 422);
+        }
+
+        try {
+            $newStatus = $action === 'approve' ? 'approved' : 'rejected';
+            Database::transaction(function ($tx) use ($reqId, $action, $newStatus, $note): void {
+                $st = $tx->prepare('SELECT * FROM wallet_requests WHERE id = ? FOR UPDATE');
+                $st->execute([$reqId]);
+                $wr = $st->fetch();
+                if (!$wr) {
+                    throw new \RuntimeException('Wallet request not found');
+                }
+                if ($wr['status'] !== 'pending') {
+                    throw new \RuntimeException('Request already processed');
+                }
+
+                $uid = (int) $wr['user_id'];
+                $amt = (float) $wr['amount'];
+
+                if ($wr['type'] === 'deposit' && $action === 'approve') {
+                    LedgerService::apply($tx, $uid, 'credit', 'deposit', $amt, "Deposit approved #$reqId", $reqId);
+                } elseif ($wr['type'] === 'withdraw' && $action === 'reject') {
+                    LedgerService::apply($tx, $uid, 'credit', 'withdraw_refund', $amt, "Withdraw rejected refund #$reqId", $reqId);
+                }
+
+                $tx->prepare('UPDATE wallet_requests SET status = ?, admin_note = ?, processed_at = NOW() WHERE id = ?')
+                    ->execute([$newStatus, $note !== '' ? $note : null, $reqId]);
+            });
+
+            Response::ok(['id' => $reqId, 'status' => $newStatus], "Request $newStatus");
+        } catch (Throwable $e) {
+            Response::error($e->getMessage(), 400);
+        }
+    }
+
+    public function bidReport(Request $req): never
+    {
+        $date = $req->query('date', date('Y-m-d'));
+        $marketId = $req->queryInt('market_id', 0);
+        $status = $req->query('status');
+
+        $sql = 'SELECT b.*, u.name AS user_name, u.mobile, m.name AS market_name
+                FROM bids b
+                INNER JOIN users u ON u.id = b.user_id
+                INNER JOIN markets m ON m.id = b.market_id
+                WHERE b.bid_date = ?';
+        $args = [$date];
+        if ($marketId > 0) {
+            $sql .= ' AND b.market_id = ?';
+            $args[] = $marketId;
+        }
+        if (in_array($status, ['pending', 'won', 'lost', 'reverted'], true)) {
+            $sql .= ' AND b.status = ?';
+            $args[] = $status;
+        }
+        $sql .= ' ORDER BY b.id DESC LIMIT 200';
+
+        $st = Database::pdo()->prepare($sql);
+        $st->execute($args);
+        Response::ok($st->fetchAll());
+    }
+
+    public function updateSetting(Request $req): never
+    {
+        $key = $req->str('setting_key');
+        $value = $req->body()['value'] ?? null;
+        if ($key === '' || !is_array($value)) {
+            Response::error('setting_key and value object are required', 422);
+        }
+
+        $json = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        Database::pdo()->prepare(
+            'INSERT INTO app_settings (setting_key, value_json) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE value_json = VALUES(value_json)'
+        )->execute([$key, $json]);
+
+        Response::ok(null, 'Settings saved');
+    }
+
+    public function sendNotification(Request $req): never
+    {
+        $title = $req->str('title');
+        $body = $req->str('body');
+        if ($title === '' || $body === '') {
+            Response::error('title and body are required', 422);
+        }
+
+        $pdo = Database::pdo();
+        $pdo->prepare('INSERT INTO notifications (user_id, title, body) VALUES (NULL, ?, ?)')->execute([$title, $body]);
+        Response::ok(['id' => (int) $pdo->lastInsertId()], 'Notification sent', 201);
+    }
+}

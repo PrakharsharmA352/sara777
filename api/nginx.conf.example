@@ -1,0 +1,40 @@
+# Nginx virtual host for https://sara777.work (Admin Web at / and PHP API at /api/)
+server {
+    listen 80;
+    server_name sara777.work www.sara777.work;
+
+    # Flutter Web Admin Panel build output
+    root /var/www/sara777/admin/build/web;
+    index index.html;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+
+    # PHP Backend API under https://sara777.work/api/
+    location ^~ /api/ {
+        alias /var/www/sara777/api/public/;
+        try_files $uri $uri/ @api_php;
+
+        location ~ \.php$ {
+            include snippets/fastcgi-php.conf;
+            fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+            fastcgi_param SCRIPT_FILENAME $request_filename;
+        }
+    }
+
+    location @api_php {
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME /var/www/sara777/api/public/index.php;
+        fastcgi_param QUERY_STRING $query_string;
+    }
+
+    # Flutter Web SPA fallback
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location ~ /\. {
+        deny all;
+    }
+}
