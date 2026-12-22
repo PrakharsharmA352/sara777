@@ -1,4 +1,4 @@
-USE `sara777`;
+USE `myapp_db`;
 
 -- Default Admin Account (initial password: password — change immediately on first login!)
 INSERT INTO `admins` (`name`, `email`, `password_hash`)

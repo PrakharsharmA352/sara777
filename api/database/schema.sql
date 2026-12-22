@@ -2,10 +2,10 @@
 SET NAMES utf8mb4;
 SET time_zone = '+05:30';
 
-CREATE DATABASE IF NOT EXISTS `sara777`
+CREATE DATABASE IF NOT EXISTS `myapp_db`
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
-USE `sara777`;
+USE `myapp_db`;
 
 -- 1. Admin Console Users (kept separate from players so KPI counts stay clean)
 CREATE TABLE IF NOT EXISTS `admins` (

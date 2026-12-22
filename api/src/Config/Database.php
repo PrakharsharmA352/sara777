@@ -18,8 +18,8 @@ final class Database
 
         $host = Env::get('DB_HOST', '127.0.0.1');
         $port = Env::get('DB_PORT', '3306');
-        $name = Env::get('DB_NAME', 'sara777');
-        $user = Env::get('DB_USER', 'root');
+        $name = Env::get('DB_NAME', 'myapp_db');
+        $user = Env::get('DB_USER', 'myapp_user');
         $pass = Env::get('DB_PASS', '');
 
         $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', $host, $port, $name);
