@@ -33,7 +33,11 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
-**/build/
+/android/**/build/
+/ios/**/build/
+/windows/**/build/
+/admin/build/*
+!/admin/build/web/
 /coverage/
 
 # Environment & Secrets
