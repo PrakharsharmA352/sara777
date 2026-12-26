@@ -107,7 +107,142 @@ final class AdminController
                 'add_funds_manual' => (float) ($wRow['manual_deposit'] ?? 0),
             ],
             'recent_deposits' => $recentDeposits,
+            'overdue_results_count' => count($this->fetchOverdueResults($pdo)),
         ]);
+    }
+
+    /**
+     * Returns all active markets where open or close time has passed (today or yesterday overnight)
+     * and the result is still undeclared — allowing vendors to manually declare overdue/stuck games.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function fetchOverdueResults(\PDO $pdo): array
+    {
+        $now = MarketScheduleHelper::now();
+        $nowSec = ((int) $now->format('H') * 3600) + ((int) $now->format('i') * 60) + (int) $now->format('s');
+        $today = $now->format('Y-m-d');
+        $yesterday = $now->modify('-1 day')->format('Y-m-d');
+
+        $markets = $pdo->query(
+            'SELECT id, name, open_time, close_time, is_active FROM markets WHERE is_active = 1 ORDER BY open_time ASC, id ASC'
+        )->fetchAll();
+
+        $rSt = $pdo->prepare(
+            'SELECT market_id, result_date, open_panna, open_digit, close_digit, close_panna
+             FROM market_results WHERE result_date IN (?, ?)'
+        );
+        $rSt->execute([$today, $yesterday]);
+        $resultMap = [];
+        foreach ($rSt->fetchAll() as $res) {
+            $resultMap[$res['market_id'] . ':' . $res['result_date']] = $res;
+        }
+
+        // Count pending bids per (market_id, bid_date, session)
+        $bSt = $pdo->prepare(
+            'SELECT market_id, bid_date, session, COUNT(*) AS bid_count, COALESCE(SUM(points), 0) AS total_points
+             FROM bids
+             WHERE bid_date IN (?, ?) AND status = "pending"
+             GROUP BY market_id, bid_date, session'
+        );
+        $bSt->execute([$today, $yesterday]);
+        $bidStats = [];
+        foreach ($bSt->fetchAll() as $b) {
+            $k = $b['market_id'] . ':' . $b['bid_date'] . ':' . $b['session'];
+            $bidStats[$k] = [
+                'count' => (int) $b['bid_count'],
+                'points' => (float) $b['total_points'],
+            ];
+        }
+
+        $overdue = [];
+        foreach ($markets as $m) {
+            $mid = (int) $m['id'];
+            $openTime = (string) $m['open_time'];
+            $closeTime = (string) $m['close_time'];
+            $openSec = MarketScheduleHelper::toSeconds($openTime);
+            $closeSec = MarketScheduleHelper::toSeconds($closeTime);
+            $isOvernight = $closeSec <= $openSec;
+
+            // Check yesterday's draw for overnight markets OR if there are still pending bids from yesterday
+            $datesToCheck = [];
+            if ($isOvernight && $nowSec < max($closeSec, 6 * 3600)) {
+                $datesToCheck[] = ['date' => $yesterday, 'checkOpen' => true, 'checkClose' => ($nowSec >= $closeSec)];
+            } else {
+                // Today's draw
+                $datesToCheck[] = ['date' => $today, 'checkOpen' => ($nowSec >= $openSec), 'checkClose' => (!$isOvernight && $nowSec >= $closeSec)];
+                // Yesterday's draw only if it still has undeclared result AND pending bids
+                $yRes = $resultMap["$mid:$yesterday"] ?? null;
+                $yHasPending = (
+                    ($bidStats["$mid:$yesterday:open"]['count'] ?? 0) > 0 ||
+                    ($bidStats["$mid:$yesterday:close"]['count'] ?? 0) > 0 ||
+                    ($bidStats["$mid:$yesterday:full"]['count'] ?? 0) > 0
+                );
+                if ($yHasPending && (empty($yRes['open_panna']) || empty($yRes['close_panna']))) {
+                    $datesToCheck[] = ['date' => $yesterday, 'checkOpen' => true, 'checkClose' => true];
+                }
+            }
+
+            foreach ($datesToCheck as $chk) {
+                $d = $chk['date'];
+                $res = $resultMap["$mid:$d"] ?? null;
+                $openMissing = empty($res['open_panna']);
+                $closeMissing = empty($res['close_panna']);
+
+                if ($chk['checkOpen'] && $openMissing) {
+                    $bs = $bidStats["$mid:$d:open"] ?? ['count' => 0, 'points' => 0.0];
+                    $overdue[] = [
+                        'market_id' => $mid,
+                        'market_name' => $m['name'],
+                        'result_date' => $d,
+                        'session' => 'open',
+                        'scheduled_time' => $openTime,
+                        'open_time' => $openTime,
+                        'close_time' => $closeTime,
+                        'open_declared' => false,
+                        'pending_bids_count' => $bs['count'],
+                        'pending_points' => $bs['points'],
+                    ];
+                }
+
+                if ($chk['checkClose'] && $closeMissing) {
+                    $cStat = $bidStats["$mid:$d:close"] ?? ['count' => 0, 'points' => 0.0];
+                    $fStat = $bidStats["$mid:$d:full"] ?? ['count' => 0, 'points' => 0.0];
+                    $overdue[] = [
+                        'market_id' => $mid,
+                        'market_name' => $m['name'],
+                        'result_date' => $d,
+                        'session' => 'close',
+                        'scheduled_time' => $closeTime,
+                        'open_time' => $openTime,
+                        'close_time' => $closeTime,
+                        'open_declared' => !$openMissing,
+                        'pending_bids_count' => $cStat['count'] + $fStat['count'],
+                        'pending_points' => round($cStat['points'] + $fStat['points'], 2),
+                    ];
+                }
+            }
+        }
+
+        // Prioritize games that actually have pending bids waiting to be settled
+        usort($overdue, static function (array $a, array $b): int {
+            $bCmp = ($b['pending_bids_count'] > 0 ? 1 : 0) <=> ($a['pending_bids_count'] > 0 ? 1 : 0);
+            if ($bCmp !== 0) {
+                return $bCmp;
+            }
+            $dateCmp = strcmp((string) $b['result_date'], (string) $a['result_date']);
+            if ($dateCmp !== 0) {
+                return $dateCmp;
+            }
+            return strcmp((string) $a['scheduled_time'], (string) $b['scheduled_time']);
+        });
+
+        return $overdue;
+    }
+
+    public function pendingOverdueResults(Request $req): never
+    {
+        Response::ok($this->fetchOverdueResults(Database::pdo()));
     }
 
     public function users(Request $req): never
@@ -284,6 +419,9 @@ final class AdminController
         if ($marketId <= 0 || !in_array($session, ['open', 'close'], true)) {
             Response::error('Valid market_id and session (open/close) are required', 422);
         }
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $resultDate)) {
+            Response::error('result_date must be YYYY-MM-DD', 422);
+        }
 
         $digit = GameSettlementHelper::digitFromPanna($panna);
         if ($digit === null) {
@@ -313,6 +451,14 @@ final class AdminController
 
         try {
             $count = Database::transaction(function ($tx) use ($marketId, $resultDate, $session): int {
+                // Lock result row and prevent reverting Open while Close is still declared
+                $rSt = $tx->prepare('SELECT open_panna, close_panna FROM market_results WHERE market_id = ? AND result_date = ? FOR UPDATE');
+                $rSt->execute([$marketId, $resultDate]);
+                $resRow = $rSt->fetch();
+                if ($session === 'open' && !empty($resRow['close_panna'])) {
+                    throw new \RuntimeException('Close result is already declared. Please revert Close first before reverting Open.');
+                }
+
                 $jodiSangam = '"jodi","jodi_bulk","red_jodi","jodi_family","half_sangam","full_sangam"';
                 if ($session === 'close') {
                     $cond = "(session = 'close' OR mode_key IN ($jodiSangam))";
@@ -321,9 +467,10 @@ final class AdminController
                 }
 
                 $st = $tx->prepare(
-                    "SELECT id, user_id, points, won_amount, status
-                     FROM bids
-                     WHERE market_id = ? AND bid_date = ? AND $cond AND status != 'reverted'
+                    "SELECT b.id, b.user_id, b.points, b.won_amount, b.status, u.name AS user_name, u.mobile, u.wallet_balance
+                     FROM bids b
+                     INNER JOIN users u ON u.id = b.user_id
+                     WHERE b.market_id = ? AND b.bid_date = ? AND $cond AND b.status != 'reverted'
                      FOR UPDATE"
                 );
                 $st->execute([$marketId, $resultDate]);
@@ -333,17 +480,7 @@ final class AdminController
                 foreach ($bids as $b) {
                     $bidId = (int) $b['id'];
                     $uid = (int) $b['user_id'];
-                    if ($b['status'] === 'won' && (float) $b['won_amount'] > 0) {
-                        LedgerService::apply(
-                            $tx,
-                            $uid,
-                            'debit',
-                            'bid_revert',
-                            (float) $b['won_amount'],
-                            "Revert winning payout for bid #$bidId",
-                            $bidId
-                        );
-                    }
+                    // Refund bid points FIRST so user has maximum headroom before clawing back any winnings
                     LedgerService::apply(
                         $tx,
                         $uid,
@@ -353,6 +490,23 @@ final class AdminController
                         "Refund reverted bid #$bidId",
                         $bidId
                     );
+                    if ($b['status'] === 'won' && (float) $b['won_amount'] > 0) {
+                        try {
+                            LedgerService::apply(
+                                $tx,
+                                $uid,
+                                'debit',
+                                'bid_revert',
+                                (float) $b['won_amount'],
+                                "Revert winning payout for bid #$bidId",
+                                $bidId
+                            );
+                        } catch (\RuntimeException $e) {
+                            throw new \RuntimeException(
+                                "Cannot revert bid #$bidId for {$b['user_name']} ({$b['mobile']}): insufficient balance to reverse winning payout ₹{$b['won_amount']}. Adjust user balance first."
+                            );
+                        }
+                    }
                     $upd->execute([$bidId]);
                 }
 

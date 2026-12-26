@@ -162,35 +162,41 @@ final class SattaSyncService
 
                 $isRecentDraw = ($drawDate === $today || $drawDate === $yesterday);
 
-                if ($existingResult['open_panna'] !== $openPanna) {
+                if (empty($existingResult['open_panna'])) {
                     if ($isRecentDraw) {
                         $res = Database::transaction(
                             fn($tx) => GameSettlementHelper::applyResultAndSettle($tx, $mId, $drawDate, 'open', $openPanna, false)
                         );
                         $bidsSettled += (int) ($res['winners_count'] ?? 0) + (int) ($res['losers_count'] ?? 0);
+                        $existingResult['open_panna'] = $openPanna;
                     } else {
                         $od = GameSettlementHelper::digitFromPanna($openPanna);
                         $pdo->prepare(
                             'INSERT INTO market_results (market_id, result_date, open_panna, open_digit, open_declared_at)
                              VALUES (?, ?, ?, ?, NOW())
-                             ON DUPLICATE KEY UPDATE open_panna = VALUES(open_panna), open_digit = VALUES(open_digit)'
+                             ON DUPLICATE KEY UPDATE
+                               open_panna = IF(open_panna IS NULL, VALUES(open_panna), open_panna),
+                               open_digit = IF(open_digit IS NULL, VALUES(open_digit), open_digit)'
                         )->execute([$mId, $drawDate, $openPanna, $od]);
                     }
                     $resultsUpdated++;
                 }
 
-                if ($hasClose && $existingResult['close_panna'] !== $closePanna) {
+                if ($hasClose && empty($existingResult['close_panna']) && !empty($existingResult['open_panna'])) {
                     if ($isRecentDraw) {
                         $res = Database::transaction(
                             fn($tx) => GameSettlementHelper::applyResultAndSettle($tx, $mId, $drawDate, 'close', $closePanna, false)
                         );
                         $bidsSettled += (int) ($res['winners_count'] ?? 0) + (int) ($res['losers_count'] ?? 0);
+                        $existingResult['close_panna'] = $closePanna;
                     } else {
                         $cd = GameSettlementHelper::digitFromPanna($closePanna);
                         $pdo->prepare(
                             'INSERT INTO market_results (market_id, result_date, close_panna, close_digit, close_declared_at)
                              VALUES (?, ?, ?, ?, NOW())
-                             ON DUPLICATE KEY UPDATE close_panna = VALUES(close_panna), close_digit = VALUES(close_digit)'
+                             ON DUPLICATE KEY UPDATE
+                               close_panna = IF(close_panna IS NULL, VALUES(close_panna), close_panna),
+                               close_digit = IF(close_digit IS NULL, VALUES(close_digit), close_digit)'
                         )->execute([$mId, $drawDate, $closePanna, $cd]);
                     }
                     $resultsUpdated++;

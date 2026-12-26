@@ -31,6 +31,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<dynamic> _singleAnk = List.filled(10, 0);
   Map<String, dynamic> _financialSummary = const {};
   List<Map<String, dynamic>> _recentDeposits = [];
+  int _overdueResultsCount = 0;
 
   String _dateFilter = DateTime.now().toIso8601String().split('T').first;
   int _marketFilter = 0;
@@ -57,9 +58,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _singleAnk = (data['single_ank'] as List?) ?? List.filled(10, 0);
           _financialSummary = Map<String, dynamic>.from((data['financial_summary'] as Map?) ?? {});
           _recentDeposits = ((data['recent_deposits'] as List?) ?? []).cast<Map<String, dynamic>>();
+          _overdueResultsCount = int.tryParse('${data['overdue_results_count'] ?? 0}') ?? 0;
         });
       }
-    } catch (_) {
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load dashboard: $e')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -112,15 +119,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 Expanded(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildActiveScreen(),
-                        const SizedBox(height: 28),
-                        const Text(
-                          '2026 © Sara777.',
-                          style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                        Padding(
+                          padding: EdgeInsets.all(MediaQuery.of(context).size.width < 600 ? 12 : 24),
+                          child: _buildActiveScreen(),
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          color: AppColors.footerBg,
+                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                          child: const Text(
+                            '2026 © Sara777.',
+                            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                          ),
                         ),
                       ],
                     ),
@@ -179,14 +193,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             const Text(
               'DASHBOARD',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textDark),
             ),
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 if (_loading)
                   const Padding(
@@ -203,6 +221,49 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ],
         ),
+        if (_overdueResultsCount > 0) ...[
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF5F5),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: AppColors.danger.withValues(alpha: 0.45)),
+            ),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 20),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        '$_overdueResultsCount game session(s) passed scheduled time without a declared result.',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.danger),
+                      ),
+                    ),
+                  ],
+                ),
+                ElevatedButton(
+                  onPressed: () => setState(() => _activeMenu = 'Declare Result'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.danger,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                  child: const Text('Declare Now', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 20),
         WelcomeBannerCard(
           totalUsers: int.tryParse('${_kpis['users'] ?? 0}') ?? 0,

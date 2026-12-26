@@ -225,11 +225,15 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(widget.title.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded, size: 20)),
                 Text('${widget.category}  /  ${widget.title}',
@@ -437,11 +441,15 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (_kind == 'bids')
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     SizedBox(
                       width: 160,
@@ -466,7 +474,9 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
               else
                 Text('${widget.title} (${_rows.length})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               if (_kind == 'markets')
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     ElevatedButton.icon(
                       onPressed: () async {
@@ -482,7 +492,6 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
                       icon: const Icon(Icons.sync_rounded, size: 16),
                       label: const Text('Sync Live API'),
                     ),
-                    const SizedBox(width: 8),
                     ElevatedButton(
                       onPressed: () => _openMarketDialog(),
                       style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),

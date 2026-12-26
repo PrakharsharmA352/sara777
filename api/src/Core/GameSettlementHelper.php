@@ -31,6 +31,9 @@ final class GameSettlementHelper
         if ($digit === null) {
             throw new RuntimeException('Panna must be a 3-digit number');
         }
+        if (!in_array($session, ['open', 'close'], true)) {
+            throw new RuntimeException('Session must be open or close');
+        }
 
         $rSt = $tx->prepare('SELECT * FROM market_results WHERE market_id = ? AND result_date = ? FOR UPDATE');
         $rSt->execute([$marketId, $resultDate]);
@@ -42,6 +45,27 @@ final class GameSettlementHelper
             'close_digit' => null,
             'close_panna' => null,
         ];
+
+        // Prevent accidental double-declaration / race-condition overwrite
+        if (!$preview) {
+            if ($session === 'open' && !empty($existing['open_panna'])) {
+                throw new RuntimeException(
+                    "Open result is already declared ({$existing['open_panna']}-{$existing['open_digit']}). Revert Open first to re-declare."
+                );
+            }
+            if ($session === 'close') {
+                if (empty($existing['open_panna']) || $existing['open_digit'] === null) {
+                    throw new RuntimeException(
+                        'Cannot declare Close result before Open result is declared.'
+                    );
+                }
+                if (!empty($existing['close_panna'])) {
+                    throw new RuntimeException(
+                        "Close result is already declared ({$existing['close_digit']}-{$existing['close_panna']}). Revert Close first to re-declare."
+                    );
+                }
+            }
+        }
 
         if ($session === 'open') {
             $existing['open_panna'] = $panna;

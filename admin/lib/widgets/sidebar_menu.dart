@@ -73,7 +73,7 @@ class _SidebarMenuState extends State<SidebarMenu> {
                               size: 18,
                               color: isActive
                                   ? AppColors.sidebarTextActive
-                                  : AppColors.sidebarText,
+                                  : AppColors.sidebarIcon,
                             ),
                             const SizedBox(width: 12),
                             Expanded(

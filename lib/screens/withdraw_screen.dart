@@ -59,6 +59,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
       Get.snackbar('error'.tr, msg, snackPosition: SnackPosition.BOTTOM);
 
   Future<void> _submit() async {
+    if (_submitting) return;
     final session = Get.find<AppSession>();
     final minWithdraw = session.minWithdraw;
     final v = int.tryParse(_amount.text.trim()) ?? 0;

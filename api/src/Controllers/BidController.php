@@ -51,6 +51,7 @@ final class BidController
             $rates[$r['mode_key']] = (float) $r['min_bid'];
         }
 
+        $jodiSangamModes = ['jodi', 'jodi_bulk', 'red_jodi', 'jodi_family', 'half_sangam', 'full_sangam'];
         $cleanBids = [];
         $totalPoints = 0.0;
         foreach ($bids as $b) {
@@ -60,13 +61,19 @@ final class BidController
             $modeKey = trim((string) ($b['mode_key'] ?? ''));
             $session = strtolower(trim((string) ($b['session'] ?? 'open')));
             $numberVal = trim((string) ($b['number_val'] ?? ''));
-            $points = round((float) ($b['points'] ?? 0), 2);
+            $rawPts = $b['points'] ?? 0;
+            if (!is_numeric($rawPts)) {
+                Response::error('Invalid bid points value', 422);
+            }
+            $points = round((float) $rawPts, 2);
 
             if (!isset($rates[$modeKey])) {
                 Response::error("Unknown game mode: $modeKey", 422);
             }
-            if (!in_array($session, ['open', 'close', 'full'], true)) {
-                Response::error("Invalid session: $session", 422);
+            if (in_array($modeKey, $jodiSangamModes, true)) {
+                $session = 'full';
+            } elseif (!in_array($session, ['open', 'close'], true)) {
+                Response::error("Invalid session: $session for $modeKey", 422);
             }
             if (($session === 'open' || $session === 'full') && !$status['open_session_open']) {
                 Response::error("Open session is closed for {$market['name']}. Only Close session betting is open.", 422);
@@ -77,7 +84,7 @@ final class BidController
             if ($numberVal === '' || strlen($numberVal) > 20) {
                 Response::error('Invalid digit or pana value', 422);
             }
-            if ($points < $rates[$modeKey]) {
+            if (!is_finite($points) || $points <= 0 || $points < $rates[$modeKey]) {
                 Response::error("Minimum bid for $modeKey is {$rates[$modeKey]}", 422);
             }
 
@@ -92,9 +99,39 @@ final class BidController
 
         $today = $status['draw_date'];
         $totalPoints = round($totalPoints, 2);
+        if (!is_finite($totalPoints) || $totalPoints <= 0) {
+            Response::error('Invalid total bid amount', 422);
+        }
 
         try {
             $balanceAfter = Database::transaction(function ($tx) use ($user, $marketId, $market, $today, $cleanBids, $totalPoints): float {
+                // Re-verify user status inside transaction under lock
+                $uSt = $tx->prepare('SELECT is_active, can_bet FROM users WHERE id = ? FOR UPDATE');
+                $uSt->execute([(int) $user['id']]);
+                $freshUser = $uSt->fetch();
+                if (!$freshUser || (int) $freshUser['is_active'] !== 1) {
+                    throw new \RuntimeException('Your account has been suspended');
+                }
+                if ((int) $freshUser['can_bet'] !== 1) {
+                    throw new \RuntimeException('Betting is currently disabled for your account');
+                }
+
+                // Re-verify market result & schedule inside transaction to prevent post-result race conditions
+                $txNow = MarketScheduleHelper::now();
+                $rLock = $tx->prepare('SELECT open_panna, close_panna FROM market_results WHERE market_id = ? AND result_date = ? FOR UPDATE');
+                $rLock->execute([$marketId, $today]);
+                $freshRes = $rLock->fetch() ?: null;
+                $freshStatus = MarketScheduleHelper::status($market, $freshRes, $txNow);
+
+                foreach ($cleanBids as $cb) {
+                    if (($cb['session'] === 'open' || $cb['session'] === 'full') && !$freshStatus['open_session_open']) {
+                        throw new \RuntimeException("Open session just closed for {$market['name']}. Please refresh.");
+                    }
+                    if ($cb['session'] === 'close' && !$freshStatus['close_session_open']) {
+                        throw new \RuntimeException("Close session just closed for {$market['name']}. Please refresh.");
+                    }
+                }
+
                 $after = LedgerService::apply(
                     $tx,
                     (int) $user['id'],

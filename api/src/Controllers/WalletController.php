@@ -74,16 +74,30 @@ final class WalletController
 
     public function depositRequest(Request $req, array $params, array $user): never
     {
-        $amount = round((float) ($req->body()['amount'] ?? 0), 2);
+        $rawAmt = $req->body()['amount'] ?? 0;
+        if (!is_numeric($rawAmt)) {
+            Response::error('Invalid deposit amount', 422);
+        }
+        $amount = round((float) $rawAmt, 2);
         $method = $req->str('method', 'upi_auto');
         $txnRef = $req->str('txn_ref') ?: null;
 
         $minDeposit = $this->settingInt('min_deposit', 1);
-        if ($amount < $minDeposit) {
+        if (!is_finite($amount) || $amount < $minDeposit) {
             Response::error("Minimum deposit is ₹$minDeposit", 422);
         }
 
         $pdo = Database::pdo();
+        if ($txnRef !== null) {
+            $dup = $pdo->prepare(
+                'SELECT id FROM wallet_requests WHERE type = "deposit" AND txn_ref = ? AND status IN ("pending", "approved") LIMIT 1'
+            );
+            $dup->execute([$txnRef]);
+            if ($dup->fetch()) {
+                Response::error('A deposit request with this UTR / Transaction ID already exists', 409);
+            }
+        }
+
         $ins = $pdo->prepare(
             'INSERT INTO wallet_requests (user_id, type, method, amount, status, txn_ref)
              VALUES (?, "deposit", ?, ?, "pending", ?)'
@@ -98,12 +112,16 @@ final class WalletController
 
     public function withdrawRequest(Request $req, array $params, array $user): never
     {
-        $amount = round((float) ($req->body()['amount'] ?? 0), 2);
+        $rawAmt = $req->body()['amount'] ?? 0;
+        if (!is_numeric($rawAmt)) {
+            Response::error('Invalid withdrawal amount', 422);
+        }
+        $amount = round((float) $rawAmt, 2);
         $method = strtolower($req->str('method', 'bank'));
         $payoutDetail = $req->str('payout_detail');
 
         $minWithdraw = $this->settingInt('min_withdraw', 1000);
-        if ($amount < $minWithdraw) {
+        if (!is_finite($amount) || $amount < $minWithdraw) {
             Response::error("Minimum withdrawal is ₹$minWithdraw", 422);
         }
         if (!in_array($method, ['gpay', 'phonepe', 'paytm', 'bank'], true)) {
@@ -113,14 +131,22 @@ final class WalletController
         try {
             $result = Database::transaction(function ($tx) use ($user, $amount, $method, $payoutDetail): array {
                 $detail = $payoutDetail;
-                if ($detail === '' && $method === 'bank') {
-                    $bSt = $tx->prepare('SELECT bank_name, account_number, ifsc_code FROM user_bank_accounts WHERE user_id = ? LIMIT 1');
+                if ($detail === '') {
+                    $bSt = $tx->prepare('SELECT bank_name, account_number, ifsc_code, gpay_number, phonepe_number, paytm_number FROM user_bank_accounts WHERE user_id = ? LIMIT 1');
                     $bSt->execute([(int) $user['id']]);
                     $bank = $bSt->fetch();
-                    if (!$bank || $bank['account_number'] === '') {
-                        throw new \RuntimeException('Please add bank details first');
+                    if ($method === 'bank') {
+                        if (!$bank || empty($bank['account_number'])) {
+                            throw new \RuntimeException('Please add bank details first');
+                        }
+                        $detail = $bank['bank_name'] . ' / ' . $bank['account_number'] . ' / ' . $bank['ifsc_code'];
+                    } elseif ($method === 'gpay') {
+                        $detail = (string) ($bank['gpay_number'] ?? $user['mobile'] ?? '');
+                    } elseif ($method === 'phonepe') {
+                        $detail = (string) ($bank['phonepe_number'] ?? $user['mobile'] ?? '');
+                    } elseif ($method === 'paytm') {
+                        $detail = (string) ($bank['paytm_number'] ?? $user['mobile'] ?? '');
                     }
-                    $detail = $bank['bank_name'] . ' / ' . $bank['account_number'] . ' / ' . $bank['ifsc_code'];
                 }
 
                 $ins = $tx->prepare(

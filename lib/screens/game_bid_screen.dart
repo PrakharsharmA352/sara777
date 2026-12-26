@@ -138,7 +138,8 @@ class _GameBidScreenState extends State<GameBidScreen> {
     return b.type.toLowerCase().startsWith('close') ? 'close' : 'open';
   }
 
-  Future<void> _submitToApi(BuildContext modalCtx) async {
+  Future<void> _submitToApi(BuildContext modalCtx, StateSetter setModalState) async {
+    if (_submitting) return;
     final session = Get.find<AppSession>();
     if (_marketId <= 0) {
       Navigator.of(modalCtx).pop();
@@ -150,6 +151,7 @@ class _GameBidScreenState extends State<GameBidScreen> {
     }
 
     setState(() => _submitting = true);
+    if (modalCtx.mounted) setModalState(() {});
     try {
       final payload = {
         'market_id': _marketId,
@@ -183,6 +185,7 @@ class _GameBidScreenState extends State<GameBidScreen> {
       _error('Server unreachable');
     } finally {
       if (mounted) setState(() => _submitting = false);
+      if (modalCtx.mounted) setModalState(() {});
     }
   }
 
@@ -289,7 +292,7 @@ class _GameBidScreenState extends State<GameBidScreen> {
                     width: double.infinity,
                     height: 44,
                     child: ElevatedButton(
-                      onPressed: _submitting ? null : () => _submitToApi(ctx),
+                      onPressed: _submitting ? null : () => _submitToApi(ctx, setModalState),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,

@@ -7,9 +7,12 @@ class AppColors {
   static const Color sidebarBg = Color(0xFF2A3042);
   static const Color sidebarActiveBg = Color(0xFF242939);
   static const Color sidebarText = Color(0xFFA6B0CF);
+  static const Color sidebarIcon = Color(0xFF6A7187);
   static const Color sidebarTextActive = Color(0xFFFFFFFF);
+  static const Color footerBg = Color(0xFFF2F2F5);
 
   static const Color primary = Color(0xFF556EE6);
+  static const Color primaryHover = Color(0xFF3452E1);
   static const Color softPrimary = Color(0xFFD4DBF9);
   static const Color danger = Color(0xFFF46A6A);
   static const Color success = Color(0xFF34C38F);
@@ -22,16 +25,16 @@ class AppColors {
   static const Color tableBorder = Color(0xFF999999);
 
   static const List<Color> ankColors = [
-    Color(0xFF556EE6), // Ank 0: Indigo/Periwinkle
-    Color(0xFF34C38F), // Ank 1: Mint/Emerald
-    Color(0xFF50A5F1), // Ank 2: Sky blue
-    Color(0xFFF1B44C), // Ank 3: Warm amber/ochre
-    Color(0xFF6F42C1), // Ank 4: Vibrant purple
-    Color(0xFFF46A6A), // Ank 5: Burnt coral/orange
-    Color(0xFFE83E8C), // Ank 6: Hot magenta/fuchsia
-    Color(0xFF4B38B3), // Ank 7: Deep electric indigo
-    Color(0xFFF06595), // Ank 8: Rose/hot pink
-    Color(0xFF20C997), // Ank 9: Teal/turquoise
+    Color(0xFF556EE6), // Ank 0
+    Color(0xFF34C38F), // Ank 1
+    Color(0xFF50A5F1), // Ank 2
+    Color(0xFFF1B44C), // Ank 3
+    Color(0xFFAF3EDE), // Ank 4
+    Color(0xFFF1673E), // Ank 5
+    Color(0xFFEA31BA), // Ank 6
+    Color(0xFF5A3CFF), // Ank 7
+    Color(0xFFFF3C84), // Ank 8
+    Color(0xFF0DCEBC), // Ank 9
   ];
 }
 

@@ -290,3 +290,51 @@ The backend syncs all markets, timings, and live open/close results from `https:
   flutter build web --release
   # Commit & push admin/build/web/ to GitHub, then git pull on AWS
   ```
+
+---
+
+## 10. Redeploy Checklist (Latest Update — 2026-12-26)
+
+> **Database Changes:** **NONE (No DB migration required).** All existing tables, users, balances, markets, and history in `myapp_db` stay 100% intact.
+
+### What Changed in This Release
+1. **PHP API (`api/`):**
+   - `api/public/index.php` — Added `GET /v1/admin/results/pending-overdue` route.
+   - `api/src/Controllers/AdminController.php` — Overdue/undeclared results list + `overdue_results_count` on dashboard + `YYYY-MM-DD` validation + safer `revertBids` (blocks Open revert when Close is declared; refunds bid points before clawing back winnings with clear error message).
+   - `api/src/Controllers/BidController.php` — Re-checks `users.is_active`, `users.can_bet`, and `market_results` **inside** the transaction (`FOR UPDATE`), enforces `session = 'full'` for Jodi/Sangam, and validates numeric/finite points.
+   - `api/src/Controllers/WalletController.php` — Rejects duplicate UTR (`txn_ref`), validates numeric/finite amounts, and auto-fills `payout_detail` for `gpay`/`phonepe`/`paytm` withdrawals.
+   - `api/src/Core/GameSettlementHelper.php` — Blocks accidental double-declaration/overwrite and blocks Close before Open is declared.
+   - `api/src/Core/SattaSyncService.php` — Prevents cron sync from overwriting already-declared manual/vendor results.
+2. **Admin Panel Web (`admin/build/web/`):**
+   - Exact Skote UI match with bundled images (`avatar-1.jpg`, `profile-img.png`), Ank 0–9 colors, WhatsApp icons, mobile-responsive layout, Dashboard overdue alert banner, Declare Result pending/overdue table, date picker, and confirmation dialogs.
+3. **Mobile App (`lib/`):**
+   - Double-tap protection on Bid submit modal (`lib/screens/game_bid_screen.dart`) and Withdraw submit (`lib/screens/withdraw_screen.dart`). Rebuild APK when releasing app update (`flutter build apk --release`).
+
+### Steps to Update Live AWS Server
+```bash
+# 1. Pull latest code (updates api/ and pre-built admin/build/web/)
+cd /var/www/sara777
+git pull origin main
+
+# 2. Check PHP syntax on modified files
+php -l api/public/index.php
+php -l api/src/Controllers/AdminController.php
+php -l api/src/Controllers/BidController.php
+php -l api/src/Controllers/WalletController.php
+php -l api/src/Core/GameSettlementHelper.php
+php -l api/src/Core/SattaSyncService.php
+
+# 3. Reload PHP-FPM / Nginx (if opcode caching is enabled)
+sudo systemctl reload php8.1-fpm || true
+sudo systemctl reload nginx || true
+```
+*(If uploading manually via SFTP instead of `git pull`, only replace `api/public/index.php`, the 5 PHP files listed above, and the full contents of `admin/build/web/`. **Do NOT overwrite `api/.env`!**)*
+
+### Quick Smoke Test URLs (Keep All Existing URLs Working)
+- `https://sara777.work/api/v1/health`
+- `https://sara777.work/api/v1/markets`
+- `https://sara777.work/api/v1/rates`
+- `https://sara777.work/api/v1/settings`
+- `https://sara777.work/api/v1/notifications`
+- `https://sara777.work/admin` (Hard-refresh browser with `Ctrl+Shift+R` after deploy to load new assets/JS)
+- Authenticated Admin API: `GET https://sara777.work/api/v1/admin/results/pending-overdue`

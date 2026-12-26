@@ -352,7 +352,14 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
                               fontWeight: FontWeight.w500,
                             ),
                           )),
-                          _td(Text('${row['mobile'] ?? ''}', style: const TextStyle(fontSize: 13))),
+                          _td(Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('${row['mobile'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                            ],
+                          )),
                           _td(Text('₹${row['amount'] ?? 0}', style: const TextStyle(fontSize: 13))),
                           _td(Text('${row['created_at'] ?? ''}', style: const TextStyle(fontSize: 13))),
                           _td(

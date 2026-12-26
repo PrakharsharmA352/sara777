@@ -82,6 +82,7 @@ $router->add('POST', '/v1/admin/markets', [$admin, 'saveMarket'], 'admin');
 $router->add('PUT', '/v1/admin/rates', [$admin, 'updateRate'], 'admin');
 
 $router->add('GET', '/v1/admin/results', [$admin, 'results'], 'admin');
+$router->add('GET', '/v1/admin/results/pending-overdue', [$admin, 'pendingOverdueResults'], 'admin');
 $router->add('POST', '/v1/admin/results/declare', [$admin, 'declareResult'], 'admin');
 $router->add('POST', '/v1/admin/results/revert', [$admin, 'revertBids'], 'admin');
 

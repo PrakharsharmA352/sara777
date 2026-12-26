@@ -27,6 +27,10 @@ class WelcomeBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isNarrow = MediaQuery.of(context).size.width < 600;
+    final bannerHeight = isNarrow ? 120.0 : 170.0;
+    final avatarRadius = isNarrow ? 26.0 : 34.0;
+
     return Container(
       decoration: skoteCardDecoration(),
       clipBehavior: Clip.antiAlias,
@@ -34,47 +38,54 @@ class WelcomeBannerCard extends StatelessWidget {
         children: [
           Column(
             children: [
-              // Top soft-primary banner
+              // Top soft-primary banner matching Skote .bg-soft-primary
               Container(
                 width: double.infinity,
+                height: bannerHeight,
                 color: AppColors.softPrimary,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+                padding: EdgeInsets.fromLTRB(
+                  isNarrow ? 16 : 24,
+                  isNarrow ? 16 : 20,
+                  isNarrow ? 8 : 24,
+                  0,
+                ),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Welcome Back !',
-                          style: TextStyle(
-                            color: AppColors.primary,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Welcome Back !',
+                            style: TextStyle(
+                              color: AppColors.primary,
+                              fontSize: isNarrow ? 15 : 17,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Admin Dashboard',
-                          style: TextStyle(
-                            color: AppColors.primary,
-                            fontSize: 13,
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Admin Dashboard',
+                            style: TextStyle(
+                              color: AppColors.primary,
+                              fontSize: 13,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    // Flat desk-worker illustration placeholder
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
+                        ],
                       ),
-                      child: const Icon(
-                        Icons.laptop_mac_rounded,
-                        size: 46,
-                        color: AppColors.primary,
+                    ),
+                    Align(
+                      alignment: Alignment.bottomRight,
+                      child: Image.asset(
+                        'assets/images/profile-img.png',
+                        height: isNarrow ? 98 : 152,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.laptop_mac_rounded,
+                          size: 46,
+                          color: AppColors.primary,
+                        ),
                       ),
                     ),
                   ],
@@ -82,16 +93,21 @@ class WelcomeBannerCard extends StatelessWidget {
               ),
               // Bottom white section
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                padding: EdgeInsets.fromLTRB(
+                  isNarrow ? 16 : 24,
+                  isNarrow ? 16 : 22,
+                  isNarrow ? 16 : 24,
+                  isNarrow ? 20 : 28,
+                ),
                 child: Row(
                   children: [
-                    const SizedBox(width: 110),
+                    SizedBox(width: isNarrow ? 76 : 220),
                     Expanded(
                       child: Wrap(
-                        spacing: 48,
+                        spacing: isNarrow ? 24 : 96,
                         runSpacing: 12,
                         children: [
-                          _buildStatBlock('$totalUsers', 'Total Users'),
+                          _buildStatBlock('$totalUsers', 'Approved Users'),
                           _buildStatBlock('$activePlayers', 'Today Players'),
                         ],
                       ),
@@ -103,27 +119,24 @@ class WelcomeBannerCard extends StatelessWidget {
           ),
           // Overlapping circular avatar on left
           Positioned(
-            left: 20,
-            top: 66,
+            left: isNarrow ? 16 : 24,
+            top: bannerHeight - avatarRadius,
             child: Column(
               children: [
                 Container(
                   padding: const EdgeInsets.all(3),
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     color: AppColors.cardBg,
                     shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFFEFF2F7), width: 1),
                   ),
-                  child: const CircleAvatar(
-                    radius: 28,
+                  child: CircleAvatar(
+                    radius: avatarRadius,
                     backgroundColor: AppColors.softPrimary,
-                    child: Icon(
-                      Icons.person,
-                      size: 30,
-                      color: AppColors.primary,
-                    ),
+                    backgroundImage: const AssetImage('assets/images/avatar-1.jpg'),
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 const Text(
                   'Admin',
                   style: TextStyle(

@@ -71,20 +71,28 @@ class TopHeader extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               child: Row(
                 children: [
-                  const CircleAvatar(
-                    radius: 18,
-                    backgroundColor: AppColors.softPrimary,
-                    child: Icon(Icons.person, color: AppColors.primary, size: 20),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    AdminApi.instance.adminName,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textDark,
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF6F6F6),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const CircleAvatar(
+                      radius: 17,
+                      backgroundColor: AppColors.softPrimary,
+                      backgroundImage: AssetImage('assets/images/avatar-1.jpg'),
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  if (MediaQuery.of(context).size.width >= 480)
+                    Text(
+                      AdminApi.instance.adminName,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textDark,
+                      ),
+                    ),
                   const SizedBox(width: 4),
                   const Icon(Icons.keyboard_arrow_down, size: 16, color: AppColors.textMuted),
                 ],

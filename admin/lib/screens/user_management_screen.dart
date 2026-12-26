@@ -131,11 +131,15 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             const Text('USER LIST', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded, size: 20)),
                 const Text('Dashboard / User Management', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
@@ -228,7 +232,14 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                 '${u['name'] ?? ''}',
                                 style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
                               )),
-                              _td(Text('${u['mobile'] ?? ''}', style: const TextStyle(fontSize: 13))),
+                              _td(Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text('${u['mobile'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                                  const SizedBox(width: 6),
+                                  const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                                ],
+                              )),
                               _td(Text('${u['created_at'] ?? ''}', style: const TextStyle(fontSize: 12.5))),
                               _td(Text('₹${u['wallet_balance'] ?? 0}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                               _td(_toggleButton(canBet, () => _toggle(id, 'can_bet'))),
@@ -248,11 +259,15 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                   ),
                 ),
               const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text('Total $_total users (Page $_page)', style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       OutlinedButton(
                         onPressed: _page > 1
