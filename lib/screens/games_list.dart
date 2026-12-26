@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -18,8 +20,32 @@ String _fmtTime(String? raw) {
   return '${h12.toString().padLeft(2, '0')} ${m.toString().padLeft(2, '0')} $suffix';
 }
 
-class GamesList extends StatelessWidget {
+class GamesList extends StatefulWidget {
   const GamesList({super.key});
+
+  @override
+  State<GamesList> createState() => _GamesListState();
+}
+
+class _GamesListState extends State<GamesList> {
+  Timer? _syncTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Keep home market timings & results fresh in sync with 1-minute backend cron.
+    _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted && Get.isRegistered<AppSession>()) {
+        Get.find<AppSession>().fetchMarkets();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -294,12 +320,51 @@ class _MarketCard extends StatelessWidget {
     final openTime = _fmtTime(market['open_time'] as String?);
     final closeTime = _fmtTime(market['close_time'] as String?);
     final isOpen = market['is_open_for_betting'] == true;
+    final openSessionOpen = market['open_session_open'] != false;
+    final closeSessionOpen = market['close_session_open'] != false;
 
     return GestureDetector(
-      onTap: () => Get.toNamed(
-        Routes.gameModes,
-        arguments: {'marketId': marketId, 'market': name},
-      ),
+      onTap: () {
+        if (!isOpen) {
+          Get.dialog(
+            AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: Row(
+                children: [
+                  const Icon(Icons.lock_clock_rounded, color: Color(0xFFB71C1C)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'market_closed_title'.tr,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+              content: Text(
+                '$name\n\n${'market_closed_msg'.tr}\n($openTime - $closeTime)',
+                style: const TextStyle(fontSize: 14, color: AppColors.text),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Get.back(),
+                  child: const Text('OK', style: TextStyle(color: AppColors.primaryDeep, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+          );
+          return;
+        }
+        Get.toNamed(
+          Routes.gameModes,
+          arguments: {
+            'marketId': marketId,
+            'market': name,
+            'openSessionOpen': openSessionOpen,
+            'closeSessionOpen': closeSessionOpen,
+          },
+        );
+      },
       child: Container(
         padding: const EdgeInsets.fromLTRB(10, 12, 8, 10),
         decoration: BoxDecoration(
@@ -341,21 +406,30 @@ class _MarketCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    isOpen ? 'betting_open'.tr : 'market_close'.tr,
+                    isOpen
+                        ? (openSessionOpen ? 'betting_open'.tr : 'close_only'.tr)
+                        : 'market_close'.tr,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: isOpen ? AppColors.success : const Color(0xFF8B1A1A),
                       fontSize: 12,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 7),
                   Container(
                     width: 47,
                     height: 47,
-                    decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
-                    child: const Icon(Icons.play_arrow_rounded, color: Color(0xFF5F6368), size: 36),
+                    decoration: BoxDecoration(
+                      color: isOpen ? AppColors.primary : const Color(0xFFE0E0E0),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      isOpen ? Icons.play_arrow_rounded : Icons.lock_outline_rounded,
+                      color: isOpen ? const Color(0xFF5F6368) : const Color(0xFF8E8E8E),
+                      size: isOpen ? 36 : 24,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Text('play_now'.tr, style: const TextStyle(color: Colors.black, fontSize: 13, fontWeight: FontWeight.w400)),

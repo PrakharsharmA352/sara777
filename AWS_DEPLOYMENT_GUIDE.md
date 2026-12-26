@@ -230,7 +230,25 @@ If the server runs Apache instead of Nginx:
 
 ---
 
-## 8. Step 4 — Verification Checklist After Deployment
+## 8. Step 4 — Enable 1-Minute Live Market & Result Sync Cron
+
+The backend syncs all markets, timings, and live open/close results from `https://sattaapi.com/wp-json/satta/v1/results` via **`api/cron/sync_results.php`** (and settles pending winning/losing bids automatically).
+
+1. **Test the sync script manually once on AWS:**
+   ```bash
+   /usr/bin/php /var/www/sara777/api/cron/sync_results.php --force
+   ```
+2. **Add the 1-minute cron job (`crontab -e`):**
+   ```cron
+   * * * * * /usr/bin/php /var/www/sara777/api/cron/sync_results.php >> /var/log/sara777_sync.log 2>&1
+   ```
+3. **Manage from Admin Panel:**
+   - Login at `https://sara777.work/` -> open **Live API Sync** in the sidebar.
+   - View last sync status, API expiry, toggle Auto-Sync ON/OFF, edit `api_key` / `domain_key`, trigger **Sync Live Results Now**, or enable/disable individual markets.
+
+---
+
+## 9. Step 5 — Verification Checklist After Deployment
 
 1. **Test PHP API Health Endpoint:**
    ```bash

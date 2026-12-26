@@ -92,5 +92,8 @@ $router->add('GET', '/v1/admin/reports/bids', [$admin, 'bidReport'], 'admin');
 $router->add('GET', '/v1/admin/reports/winning-prediction', [$admin, 'winningPrediction'], 'admin');
 $router->add('PUT', '/v1/admin/settings', [$admin, 'updateSetting'], 'admin');
 $router->add('POST', '/v1/admin/notifications', [$admin, 'sendNotification'], 'admin');
+$router->add('GET', '/v1/admin/satta-sync/status', [$admin, 'sattaSyncStatus'], 'admin');
+$router->add('PUT', '/v1/admin/satta-sync/config', [$admin, 'sattaSyncConfig'], 'admin');
+$router->add('POST', '/v1/admin/satta-sync/run', [$admin, 'sattaSyncRun'], 'admin');
 
 $router->dispatch(new Request());

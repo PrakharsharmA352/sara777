@@ -9,6 +9,7 @@ import '../widgets/sidebar_menu.dart';
 import '../widgets/top_header.dart';
 import 'declare_result_screen.dart';
 import 'generic_module_screen.dart';
+import 'satta_sync_screen.dart';
 import 'user_management_screen.dart';
 import 'winning_prediction_screen.dart';
 
@@ -137,6 +138,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     switch (_activeMenu) {
       case 'Dashboard':
         return _buildDashboardContent();
+      case 'Live API Sync':
+        return const SattaSyncScreen();
       case 'User Management':
         return const UserManagementScreen();
       case 'Declare Result':

@@ -45,6 +45,8 @@ class GameModesScreen extends StatelessWidget {
     final String title = args is Map
         ? (args['market'] as String?) ?? 'game'.tr
         : (args as String?) ?? 'game'.tr;
+    final bool openSessionOpen = args is Map ? (args['openSessionOpen'] != false) : true;
+    final bool closeSessionOpen = args is Map ? (args['closeSessionOpen'] != false) : true;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
@@ -83,7 +85,13 @@ class GameModesScreen extends StatelessWidget {
             ),
             itemBuilder: (context, index) {
               final mode = _mainModes[index];
-              return _ModeCard(marketId: marketId, market: title, mode: mode);
+              return _ModeCard(
+                marketId: marketId,
+                market: title,
+                mode: mode,
+                openSessionOpen: openSessionOpen,
+                closeSessionOpen: closeSessionOpen,
+              );
             },
           ),
         ),
@@ -96,25 +104,55 @@ class _ModeCard extends StatelessWidget {
   final int marketId;
   final String market;
   final _GameMode mode;
+  final bool openSessionOpen;
+  final bool closeSessionOpen;
 
-  const _ModeCard({required this.marketId, required this.market, required this.mode});
+  const _ModeCard({
+    required this.marketId,
+    required this.market,
+    required this.mode,
+    required this.openSessionOpen,
+    required this.closeSessionOpen,
+  });
+
+  static const _openRequiredModes = {
+    'jodi',
+    'jodi_bulk',
+    'red_jodi',
+    'jodi_family',
+    'half_sangam',
+    'full_sangam',
+  };
 
   @override
   Widget build(BuildContext context) {
+    final blockedByOpenClose = !openSessionOpen && _openRequiredModes.contains(mode.titleKey);
     return Material(
       color: const Color(0xFFEDEDED),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => Get.toNamed(
-          Routes.gameBid,
-          arguments: {
-            'marketId': marketId,
-            'market': market,
-            'modeKey': mode.titleKey,
-            'kind': mode.kind,
-          },
-        ),
+        onTap: () {
+          if (!closeSessionOpen) {
+            Get.snackbar('market_closed_title'.tr, 'market_closed_msg'.tr, snackPosition: SnackPosition.BOTTOM);
+            return;
+          }
+          if (blockedByOpenClose) {
+            Get.snackbar('market_closed_title'.tr, 'open_session_closed_msg'.tr, snackPosition: SnackPosition.BOTTOM);
+            return;
+          }
+          Get.toNamed(
+            Routes.gameBid,
+            arguments: {
+              'marketId': marketId,
+              'market': market,
+              'modeKey': mode.titleKey,
+              'kind': mode.kind,
+              'openSessionOpen': openSessionOpen,
+              'closeSessionOpen': closeSessionOpen,
+            },
+          );
+        },
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Column(

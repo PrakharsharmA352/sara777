@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Config\Database;
 use App\Core\LedgerService;
+use App\Core\MarketScheduleHelper;
 use App\Core\Request;
 use App\Core\Response;
 use Throwable;
@@ -26,11 +27,22 @@ final class BidController
         }
 
         $pdo = Database::pdo();
-        $mSt = $pdo->prepare('SELECT id, name, close_time, is_active FROM markets WHERE id = ? LIMIT 1');
+        $mSt = $pdo->prepare('SELECT id, name, open_time, close_time, is_active FROM markets WHERE id = ? LIMIT 1');
         $mSt->execute([$marketId]);
         $market = $mSt->fetch();
         if (!$market || (int) $market['is_active'] !== 1) {
             Response::error('Market not found or inactive', 404);
+        }
+
+        $now = MarketScheduleHelper::now();
+        $preStatus = MarketScheduleHelper::status($market, null, $now);
+        $rSt = $pdo->prepare('SELECT open_panna, close_panna FROM market_results WHERE market_id = ? AND result_date = ? LIMIT 1');
+        $rSt->execute([$marketId, $preStatus['draw_date']]);
+        $resRow = $rSt->fetch() ?: null;
+        $status = MarketScheduleHelper::status($market, $resRow, $now);
+
+        if (!$status['is_open_for_betting']) {
+            Response::error("{$market['name']} is currently closed for betting", 422);
         }
 
         $rateRows = $pdo->query('SELECT mode_key, min_bid FROM game_rates')->fetchAll();
@@ -56,6 +68,12 @@ final class BidController
             if (!in_array($session, ['open', 'close', 'full'], true)) {
                 Response::error("Invalid session: $session", 422);
             }
+            if (($session === 'open' || $session === 'full') && !$status['open_session_open']) {
+                Response::error("Open session is closed for {$market['name']}. Only Close session betting is open.", 422);
+            }
+            if ($session === 'close' && !$status['close_session_open']) {
+                Response::error("Close session is closed for {$market['name']}", 422);
+            }
             if ($numberVal === '' || strlen($numberVal) > 20) {
                 Response::error('Invalid digit or pana value', 422);
             }
@@ -72,7 +90,7 @@ final class BidController
             ];
         }
 
-        $today = date('Y-m-d');
+        $today = $status['draw_date'];
         $totalPoints = round($totalPoints, 2);
 
         try {

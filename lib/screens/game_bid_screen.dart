@@ -39,6 +39,8 @@ class _GameBidScreenState extends State<GameBidScreen> {
   late final String _market;
   late final String _modeKey;
   late final GameBidKind _kind;
+  late final bool _openSessionOpen;
+  late final bool _closeSessionOpen;
 
   @override
   void initState() {
@@ -49,11 +51,18 @@ class _GameBidScreenState extends State<GameBidScreen> {
       _market = (args['market'] as String?) ?? 'Market';
       _modeKey = (args['modeKey'] as String?) ?? 'single_digits';
       _kind = (args['kind'] as GameBidKind?) ?? GameBidKind.standard;
+      _openSessionOpen = args['openSessionOpen'] != false;
+      _closeSessionOpen = args['closeSessionOpen'] != false;
     } else {
       _marketId = 0;
       _market = 'Market';
       _modeKey = 'single_digits';
       _kind = GameBidKind.standard;
+      _openSessionOpen = true;
+      _closeSessionOpen = true;
+    }
+    if (!_openSessionOpen && _closeSessionOpen) {
+      _session = 'CLOSE';
     }
   }
 
@@ -389,9 +398,11 @@ class _GameBidScreenState extends State<GameBidScreen> {
                             child: DropdownButton<String>(
                               value: _session,
                               isExpanded: true,
-                              items: const [
-                                DropdownMenuItem(value: 'OPEN', child: Text('OPEN')),
-                                DropdownMenuItem(value: 'CLOSE', child: Text('CLOSE')),
+                              items: [
+                                if (_openSessionOpen)
+                                  const DropdownMenuItem(value: 'OPEN', child: Text('OPEN')),
+                                if (_closeSessionOpen)
+                                  const DropdownMenuItem(value: 'CLOSE', child: Text('CLOSE')),
                               ],
                               onChanged: (v) {
                                 if (v != null) setState(() => _session = v);

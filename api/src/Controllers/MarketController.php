@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Config\Database;
+use App\Core\MarketScheduleHelper;
 use App\Core\Request;
 use App\Core\Response;
 
@@ -11,32 +12,63 @@ final class MarketController
 {
     public function index(Request $req): never
     {
-        $today = date('Y-m-d');
-        $pdo = Database::pdo();
-        $st = $pdo->prepare(
-            'SELECT m.id, m.name, m.open_time, m.close_time, m.is_active,
-                    r.open_panna, r.open_digit, r.close_digit, r.close_panna
-             FROM markets m
-             LEFT JOIN market_results r
-               ON r.market_id = m.id AND r.result_date = ?
-             WHERE m.is_active = 1
-             ORDER BY m.sort_order ASC, m.id ASC'
-        );
-        $st->execute([$today]);
-        $rows = $st->fetchAll();
+        $now = MarketScheduleHelper::now();
+        $today = $now->format('Y-m-d');
+        $yesterday = $now->modify('-1 day')->format('Y-m-d');
 
-        $nowTime = date('H:i:s');
-        foreach ($rows as &$row) {
+        $pdo = Database::pdo();
+        $markets = $pdo->query(
+            'SELECT id, name, open_time, close_time, is_active, sort_order
+             FROM markets
+             WHERE is_active = 1
+             ORDER BY sort_order ASC, id ASC'
+        )->fetchAll();
+
+        $rSt = $pdo->prepare(
+            'SELECT market_id, result_date, open_panna, open_digit, close_digit, close_panna
+             FROM market_results
+             WHERE result_date IN (?, ?)'
+        );
+        $rSt->execute([$today, $yesterday]);
+        $resultMap = [];
+        foreach ($rSt->fetchAll() as $res) {
+            $resultMap[$res['market_id'] . ':' . $res['result_date']] = $res;
+        }
+
+        foreach ($markets as &$row) {
+            $preStatus = MarketScheduleHelper::status($row, null, $now);
+            $drawDate = $preStatus['draw_date'];
+            $resRow = $resultMap[$row['id'] . ':' . $drawDate] ?? null;
+            $status = MarketScheduleHelper::status($row, $resRow, $now);
+
+            $row['open_panna'] = $resRow['open_panna'] ?? null;
+            $row['open_digit'] = $resRow['open_digit'] ?? null;
+            $row['close_digit'] = $resRow['close_digit'] ?? null;
+            $row['close_panna'] = $resRow['close_panna'] ?? null;
+
             $op = $row['open_panna'] ?? '***';
             $od = $row['open_digit'] ?? '*';
             $cd = $row['close_digit'] ?? '*';
             $cp = $row['close_panna'] ?? '***';
             $row['result_display'] = "$op - $od$cd - $cp";
-            $row['is_open_for_betting'] = $nowTime < $row['close_time'];
+            $row['draw_date'] = $status['draw_date'];
+            $row['is_open_for_betting'] = $status['is_open_for_betting'];
+            $row['open_session_open'] = $status['open_session_open'];
+            $row['close_session_open'] = $status['close_session_open'];
+            $row['status_label'] = $status['status_label'];
         }
         unset($row);
 
-        Response::ok($rows);
+        // Show open markets first, then closed markets, preserving sort_order within each group
+        usort($markets, static function (array $a, array $b): int {
+            $openCmp = ((int) $b['is_open_for_betting']) <=> ((int) $a['is_open_for_betting']);
+            if ($openCmp !== 0) {
+                return $openCmp;
+            }
+            return ((int) $a['sort_order']) <=> ((int) $b['sort_order']);
+        });
+
+        Response::ok($markets);
     }
 
     public function chart(Request $req, array $params): never

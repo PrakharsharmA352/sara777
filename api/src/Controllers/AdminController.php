@@ -6,8 +6,10 @@ namespace App\Controllers;
 use App\Config\Database;
 use App\Core\GameSettlementHelper;
 use App\Core\LedgerService;
+use App\Core\MarketScheduleHelper;
 use App\Core\Request;
 use App\Core\Response;
+use App\Core\SattaSyncService;
 use Throwable;
 
 final class AdminController
@@ -183,7 +185,33 @@ final class AdminController
 
     public function listMarkets(Request $req): never
     {
-        $rows = Database::pdo()->query('SELECT * FROM markets ORDER BY sort_order ASC, id ASC')->fetchAll();
+        $now = MarketScheduleHelper::now();
+        $today = $now->format('Y-m-d');
+        $yesterday = $now->modify('-1 day')->format('Y-m-d');
+
+        $pdo = Database::pdo();
+        $rows = $pdo->query('SELECT * FROM markets ORDER BY sort_order ASC, id ASC')->fetchAll();
+        $rSt = $pdo->prepare('SELECT market_id, result_date, open_panna, open_digit, close_digit, close_panna FROM market_results WHERE result_date IN (?, ?)');
+        $rSt->execute([$today, $yesterday]);
+        $resultMap = [];
+        foreach ($rSt->fetchAll() as $res) {
+            $resultMap[$res['market_id'] . ':' . $res['result_date']] = $res;
+        }
+
+        foreach ($rows as &$row) {
+            $pre = MarketScheduleHelper::status($row, null, $now);
+            $resRow = $resultMap[$row['id'] . ':' . $pre['draw_date']] ?? null;
+            $status = MarketScheduleHelper::status($row, $resRow, $now);
+            $op = $resRow['open_panna'] ?? '***';
+            $od = $resRow['open_digit'] ?? '*';
+            $cd = $resRow['close_digit'] ?? '*';
+            $cp = $resRow['close_panna'] ?? '***';
+            $row['result_display'] = "$op - $od$cd - $cp";
+            $row['is_open_for_betting'] = $status['is_open_for_betting'];
+            $row['status_label'] = $status['status_label'];
+        }
+        unset($row);
+
         Response::ok($rows);
     }
 
@@ -263,130 +291,9 @@ final class AdminController
         }
 
         try {
-            $summary = Database::transaction(function ($tx) use ($marketId, $resultDate, $session, $panna, $digit, $preview): array {
-                $rSt = $tx->prepare('SELECT * FROM market_results WHERE market_id = ? AND result_date = ? FOR UPDATE');
-                $rSt->execute([$marketId, $resultDate]);
-                $existing = $rSt->fetch() ?: [
-                    'market_id' => $marketId,
-                    'result_date' => $resultDate,
-                    'open_panna' => null,
-                    'open_digit' => null,
-                    'close_digit' => null,
-                    'close_panna' => null,
-                ];
-
-                if ($session === 'open') {
-                    $existing['open_panna'] = $panna;
-                    $existing['open_digit'] = $digit;
-                } else {
-                    $existing['close_panna'] = $panna;
-                    $existing['close_digit'] = $digit;
-                }
-
-                // Load payout multipliers
-                $rateRows = $tx->query('SELECT mode_key, base_amount, payout_amount FROM game_rates')->fetchAll();
-                $multipliers = [];
-                foreach ($rateRows as $r) {
-                    $base = max(1.0, (float) $r['base_amount']);
-                    $multipliers[$r['mode_key']] = (float) $r['payout_amount'] / $base;
-                }
-
-                $bSt = $tx->prepare(
-                    'SELECT b.*, u.name AS user_name, u.mobile
-                     FROM bids b
-                     INNER JOIN users u ON u.id = b.user_id
-                     WHERE b.market_id = ? AND b.bid_date = ? AND b.status = "pending"
-                     FOR UPDATE'
-                );
-                $bSt->execute([$marketId, $resultDate]);
-                $pendingBids = $bSt->fetchAll();
-
-                $winners = [];
-                $totalBidAmt = 0.0;
-                $totalWinAmt = 0.0;
-                $loserIds = [];
-
-                foreach ($pendingBids as $bid) {
-                    $isSessionSpecific = !in_array($bid['mode_key'], ['jodi', 'jodi_bulk', 'red_jodi', 'jodi_family', 'half_sangam', 'full_sangam'], true);
-                    if ($isSessionSpecific && $bid['session'] !== $session) {
-                        continue;
-                    }
-                    if (!$isSessionSpecific && $session !== 'close') {
-                        continue;
-                    }
-
-                    $pts = (float) $bid['points'];
-                    $totalBidAmt += $pts;
-
-                    if (GameSettlementHelper::isWinningBid($bid, $existing, $session)) {
-                        $mult = $multipliers[$bid['mode_key']] ?? 1.0;
-                        $won = round($pts * $mult, 2);
-                        $totalWinAmt += $won;
-                        $winners[] = [
-                            'bid_id' => (int) $bid['id'],
-                            'user_id' => (int) $bid['user_id'],
-                            'user_name' => $bid['user_name'],
-                            'mobile' => $bid['mobile'],
-                            'mode_key' => $bid['mode_key'],
-                            'number_val' => $bid['number_val'],
-                            'points' => $pts,
-                            'won_amount' => $won,
-                        ];
-                    } else {
-                        $loserIds[] = (int) $bid['id'];
-                    }
-                }
-
-                if ($preview) {
-                    return [
-                        'preview' => true,
-                        'digit' => $digit,
-                        'total_bid_amount' => round($totalBidAmt, 2),
-                        'total_winning_amount' => round($totalWinAmt, 2),
-                        'winners' => $winners,
-                    ];
-                }
-
-                if ($session === 'open') {
-                    $tx->prepare(
-                        'INSERT INTO market_results (market_id, result_date, open_panna, open_digit, open_declared_at)
-                         VALUES (?, ?, ?, ?, NOW())
-                         ON DUPLICATE KEY UPDATE open_panna = VALUES(open_panna), open_digit = VALUES(open_digit), open_declared_at = NOW()'
-                    )->execute([$marketId, $resultDate, $panna, $digit]);
-                } else {
-                    $tx->prepare(
-                        'INSERT INTO market_results (market_id, result_date, close_panna, close_digit, close_declared_at)
-                         VALUES (?, ?, ?, ?, NOW())
-                         ON DUPLICATE KEY UPDATE close_panna = VALUES(close_panna), close_digit = VALUES(close_digit), close_declared_at = NOW()'
-                    )->execute([$marketId, $resultDate, $panna, $digit]);
-                }
-
-                $updWin = $tx->prepare('UPDATE bids SET status = "won", won_amount = ? WHERE id = ?');
-                foreach ($winners as $w) {
-                    $updWin->execute([$w['won_amount'], $w['bid_id']]);
-                    LedgerService::apply(
-                        $tx,
-                        $w['user_id'],
-                        'credit',
-                        'win',
-                        $w['won_amount'],
-                        "Winning payout for bid #{$w['bid_id']}",
-                        $w['bid_id']
-                    );
-                }
-
-                if (count($loserIds) > 0) {
-                    $placeholders = implode(',', array_fill(0, count($loserIds), '?'));
-                    $tx->prepare("UPDATE bids SET status = 'lost' WHERE id IN ($placeholders)")->execute($loserIds);
-                }
-
-                return [
-                    'preview' => false,
-                    'digit' => $digit,
-                    'winners_count' => count($winners),
-                    'total_winning_amount' => round($totalWinAmt, 2),
-                ];
-            });
+            $summary = Database::transaction(
+                fn($tx) => GameSettlementHelper::applyResultAndSettle($tx, $marketId, $resultDate, $session, $panna, $preview)
+            );
 
             Response::ok($summary, $preview ? 'Winning preview generated' : 'Result declared and winners credited');
         } catch (Throwable $e) {
@@ -672,5 +579,45 @@ final class AdminController
         $pdo = Database::pdo();
         $pdo->prepare('INSERT INTO notifications (user_id, title, body) VALUES (NULL, ?, ?)')->execute([$title, $body]);
         Response::ok(['id' => (int) $pdo->lastInsertId()], 'Notification sent', 201);
+    }
+
+    public function sattaSyncStatus(Request $req): never
+    {
+        $cfg = SattaSyncService::getConfig();
+        $totalMarkets = (int) Database::pdo()->query('SELECT COUNT(*) FROM markets')->fetchColumn();
+        $activeMarkets = (int) Database::pdo()->query('SELECT COUNT(*) FROM markets WHERE is_active = 1')->fetchColumn();
+
+        Response::ok([
+            'config' => $cfg,
+            'total_markets' => $totalMarkets,
+            'active_markets' => $activeMarkets,
+            'cron_command' => '* * * * * /usr/bin/php /var/www/sara777/api/cron/sync_results.php >> /var/log/sara777_sync.log 2>&1',
+        ]);
+    }
+
+    public function sattaSyncConfig(Request $req): never
+    {
+        $body = $req->body();
+        $update = [];
+        foreach (['endpoint', 'api_key', 'domain_key', 'domain'] as $field) {
+            if (isset($body[$field]) && is_string($body[$field])) {
+                $update[$field] = trim($body[$field]);
+            }
+        }
+        if (array_key_exists('auto_sync', $body)) {
+            $update['auto_sync'] = (bool) $body['auto_sync'];
+        }
+        SattaSyncService::saveConfig($update);
+        Response::ok(SattaSyncService::getConfig(), 'Satta API configuration saved');
+    }
+
+    public function sattaSyncRun(Request $req): never
+    {
+        try {
+            $summary = SattaSyncService::sync(true);
+            Response::ok($summary, 'Live results synced successfully');
+        } catch (Throwable $e) {
+            Response::error($e->getMessage(), 502);
+        }
     }
 }

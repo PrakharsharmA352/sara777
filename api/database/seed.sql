@@ -80,6 +80,20 @@ INSERT INTO `app_settings` (`setting_key`, `value_json`) VALUES
     'Get a chance to win up to 10 Lac Points.'
   ),
   'youtube_url', 'https://www.youtube.com'
+)),
+('satta_api', JSON_OBJECT(
+  'endpoint', 'https://sattaapi.com/wp-json/satta/v1/results',
+  'api_key', 'HBLOL5BYBNOKTSIRFEN3',
+  'domain_key', 'AAPF94QZ0CT9OZADHDFG6C7KQ',
+  'domain', 'sara777.work',
+  'auto_sync', true,
+  'expiry', '',
+  'last_sync_at', NULL,
+  'last_sync_status', 'never',
+  'last_sync_message', 'Not synced yet',
+  'last_synced_count', 0,
+  'last_results_updated', 0,
+  'last_bids_settled', 0
 ))
 ON DUPLICATE KEY UPDATE `value_json` = VALUES(`value_json`);
 

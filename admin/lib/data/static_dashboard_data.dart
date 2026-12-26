@@ -27,6 +27,7 @@ class KpiCardData {
 class StaticDashboardData {
   static const List<SidebarItemData> sidebarItems = [
     SidebarItemData(title: 'Dashboard', icon: Icons.home_outlined),
+    SidebarItemData(title: 'Live API Sync', icon: Icons.sync_rounded),
     SidebarItemData(title: 'User Management', icon: Icons.person_search_outlined),
     SidebarItemData(title: 'Declare Result', icon: Icons.gps_fixed),
     SidebarItemData(title: 'Winning Prediction', icon: Icons.gps_fixed),

@@ -466,10 +466,29 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
               else
                 Text('${widget.title} (${_rows.length})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               if (_kind == 'markets')
-                ElevatedButton(
-                  onPressed: () => _openMarketDialog(),
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                  child: const Text('Add Game'),
+                Row(
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: () async {
+                        try {
+                          final res = await AdminApi.instance.post('/admin/satta-sync/run');
+                          _toast('Synced ${res['markets_synced'] ?? 0} markets, ${res['results_updated'] ?? 0} results');
+                          _load();
+                        } catch (e) {
+                          _toast('$e');
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.success, foregroundColor: Colors.white),
+                      icon: const Icon(Icons.sync_rounded, size: 16),
+                      label: const Text('Sync Live API'),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: () => _openMarketDialog(),
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                      child: const Text('Add Game'),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -538,13 +557,15 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
         children: [
           TableRow(
             decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
-            children: [_th('#'), _th('Game Name'), _th('Open Time'), _th('Close Time'), _th('Active'), _th('Action')],
+            children: [_th('#'), _th('Game Name'), _th('Open Time'), _th('Close Time'), _th('Result'), _th('Status'), _th('Active'), _th('Action')],
           ),
           ..._rows.map((m) => TableRow(children: [
                 _td('${m['id']}'),
                 _td('${m['name']}'),
                 _td('${m['open_time']}'),
                 _td('${m['close_time']}'),
+                _td('${m['result_display'] ?? '*** - ** - ***'}'),
+                _td('${m['status_label'] ?? (m['is_open_for_betting'] == true ? 'Betting Open' : 'Market Close')}'),
                 _td((m['is_active'] == 1 || m['is_active'] == true) ? 'Yes' : 'No'),
                 _tdWidget(ElevatedButton(
                   onPressed: () => _openMarketDialog(m),
