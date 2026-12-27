@@ -17,12 +17,17 @@ BoxDecoration skoteCardDecoration() {
 }
 
 class WelcomeBannerCard extends StatelessWidget {
-  final int totalUsers;
-  final int activePlayers;
+  final int approvedUsers;
+  final int unapprovedUsers;
+  final VoidCallback? onApprovedTap;
+  final VoidCallback? onUnapprovedTap;
+
   const WelcomeBannerCard({
     super.key,
-    this.totalUsers = 0,
-    this.activePlayers = 0,
+    this.approvedUsers = 0,
+    this.unapprovedUsers = 0,
+    this.onApprovedTap,
+    this.onUnapprovedTap,
   });
 
   @override
@@ -107,8 +112,8 @@ class WelcomeBannerCard extends StatelessWidget {
                         spacing: isNarrow ? 24 : 96,
                         runSpacing: 12,
                         children: [
-                          _buildStatBlock('$totalUsers', 'Approved Users'),
-                          _buildStatBlock('$activePlayers', 'Today Players'),
+                          _buildStatBlock('$approvedUsers', 'Approved Users', onTap: onApprovedTap),
+                          _buildStatBlock('$unapprovedUsers', 'Unapproved Users', onTap: onUnapprovedTap),
                         ],
                       ),
                     ),
@@ -153,8 +158,8 @@ class WelcomeBannerCard extends StatelessWidget {
     );
   }
 
-  Widget _buildStatBlock(String value, String label) {
-    return Column(
+  Widget _buildStatBlock(String value, String label, {VoidCallback? onTap}) {
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
@@ -175,17 +180,30 @@ class WelcomeBannerCard extends StatelessWidget {
         ),
       ],
     );
+    if (onTap == null) return content;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: content,
+        ),
+      ),
+    );
   }
 }
 
 class KpiStatCard extends StatelessWidget {
   final KpiCardData data;
+  final VoidCallback? onTap;
 
-  const KpiStatCard({super.key, required this.data});
+  const KpiStatCard({super.key, required this.data, this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final card = Container(
       decoration: skoteCardDecoration(),
       padding: const EdgeInsets.all(20),
       child: Row(
@@ -229,6 +247,11 @@ class KpiStatCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (onTap == null) return card;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(onTap: onTap, child: card),
     );
   }
 }

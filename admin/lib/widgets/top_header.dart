@@ -2,16 +2,26 @@ import 'package:flutter/material.dart';
 
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
+import '../utils/web_actions.dart';
 
-class TopHeader extends StatelessWidget {
+class TopHeader extends StatefulWidget {
   final VoidCallback onMenuTap;
   final VoidCallback onHomeTap;
+  final VoidCallback onChangePasswordTap;
 
   const TopHeader({
     super.key,
     required this.onMenuTap,
     required this.onHomeTap,
+    required this.onChangePasswordTap,
   });
+
+  @override
+  State<TopHeader> createState() => _TopHeaderState();
+}
+
+class _TopHeaderState extends State<TopHeader> {
+  bool _isFullscreen = false;
 
   @override
   Widget build(BuildContext context) {
@@ -31,13 +41,13 @@ class TopHeader extends StatelessWidget {
       child: Row(
         children: [
           IconButton(
-            onPressed: onMenuTap,
+            onPressed: widget.onMenuTap,
             icon: const Icon(Icons.menu, color: AppColors.textDark, size: 22),
             tooltip: 'Toggle Sidebar',
           ),
           const SizedBox(width: 8),
           TextButton(
-            onPressed: onHomeTap,
+            onPressed: widget.onHomeTap,
             child: const Text(
               'Home',
               style: TextStyle(
@@ -48,14 +58,40 @@ class TopHeader extends StatelessWidget {
             ),
           ),
           const Spacer(),
+          IconButton(
+            tooltip: _isFullscreen ? 'Exit Fullscreen' : 'Fullscreen',
+            onPressed: () {
+              toggleWebFullscreen();
+              setState(() => _isFullscreen = !_isFullscreen);
+            },
+            icon: Icon(
+              _isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+              color: const Color(0xFF555B6D),
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 4),
           PopupMenuButton<String>(
             offset: const Offset(0, 50),
             onSelected: (value) {
-              if (value == 'Logout') {
+              if (value == 'ChangePassword') {
+                widget.onChangePasswordTap();
+              } else if (value == 'Logout') {
                 AdminApi.instance.logout();
               }
             },
             itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'ChangePassword',
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_outline_rounded, size: 16, color: AppColors.textDark),
+                    SizedBox(width: 8),
+                    Text('Change Password', style: TextStyle(fontSize: 13, color: AppColors.textDark)),
+                  ],
+                ),
+              ),
+              PopupMenuDivider(),
               PopupMenuItem(
                 value: 'Logout',
                 child: Row(

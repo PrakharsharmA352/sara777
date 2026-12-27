@@ -2,10 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
+import '../utils/web_actions.dart';
 import '../widgets/dashboard_cards.dart';
 
 class UserManagementScreen extends StatefulWidget {
-  const UserManagementScreen({super.key});
+  final String initialFilter;
+  final void Function(int userId)? onOpenUser;
+
+  const UserManagementScreen({
+    super.key,
+    this.initialFilter = 'all',
+    this.onOpenUser,
+  });
 
   @override
   State<UserManagementScreen> createState() => _UserManagementScreenState();
@@ -16,12 +24,34 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   bool _loading = true;
   int _page = 1;
   int _total = 0;
+  late String _filter;
   List<Map<String, dynamic>> _users = [];
+
+  static const _filters = [
+    ('all', 'All Users'),
+    ('approved', 'Approved'),
+    ('unapproved', 'Unapproved'),
+    ('today_reg', 'Today Reg'),
+    ('today_new_deposit', 'Today New Deposit'),
+    ('players_today', 'Players Today'),
+    ('login_today', 'Login Today'),
+  ];
 
   @override
   void initState() {
     super.initState();
+    _filter = widget.initialFilter;
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant UserManagementScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialFilter != widget.initialFilter) {
+      _filter = widget.initialFilter;
+      _page = 1;
+      _load();
+    }
   }
 
   @override
@@ -35,6 +65,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     try {
       final data = await AdminApi.instance.get('/admin/users', query: {
         'q': _searchController.text.trim(),
+        'filter': _filter,
         'page': '$_page',
         'limit': '25',
       });
@@ -154,36 +185,71 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  const Text('Search:', style: TextStyle(fontSize: 13)),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 220,
-                    child: TextField(
-                      controller: _searchController,
-                      onSubmitted: (_) {
-                        _page = 1;
-                        _load();
-                      },
-                      style: const TextStyle(fontSize: 13),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: 'Name or mobile',
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
-                      ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _filters.map((f) {
+                  final selected = _filter == f.$1;
+                  return ChoiceChip(
+                    label: Text(
+                      f.$2,
+                      style: TextStyle(fontSize: 12, color: selected ? Colors.white : AppColors.textDark),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () {
-                      _page = 1;
+                    selected: selected,
+                    selectedColor: AppColors.primary,
+                    onSelected: (_) {
+                      setState(() {
+                        _filter = f.$1;
+                        _page = 1;
+                      });
                       _load();
                     },
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                    child: const Text('Find'),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Showing ${_users.length} of $_total users',
+                    style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Search:', style: TextStyle(fontSize: 13)),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 210,
+                        child: TextField(
+                          controller: _searchController,
+                          onSubmitted: (_) {
+                            _page = 1;
+                            _load();
+                          },
+                          style: const TextStyle(fontSize: 13),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: 'Name or mobile',
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: () {
+                          _page = 1;
+                          _load();
+                        },
+                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                        child: const Text('Find'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -223,34 +289,59 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                         ),
                         ..._users.map((u) {
                           final id = int.tryParse('${u['id']}') ?? 0;
+                          final mobile = '${u['mobile'] ?? ''}';
                           final canBet = u['can_bet'] == 1 || u['can_bet'] == true;
                           final isActive = u['is_active'] == 1 || u['is_active'] == true;
                           return TableRow(
                             children: [
                               _td(Text('$id', style: const TextStyle(fontSize: 13))),
-                              _td(Text(
-                                '${u['name'] ?? ''}',
-                                style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
+                              _td(MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: InkWell(
+                                  onTap: widget.onOpenUser != null ? () => widget.onOpenUser!(id) : null,
+                                  child: Text(
+                                    '${u['name'] ?? ''}',
+                                    style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
+                                  ),
+                                ),
                               )),
                               _td(Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text('${u['mobile'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                                  Text(mobile, style: const TextStyle(fontSize: 13)),
                                   const SizedBox(width: 6),
-                                  const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                                  MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    child: InkWell(
+                                      onTap: () => openExternalUrl('https://api.whatsapp.com/send?phone=91$mobile'),
+                                      child: const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                                    ),
+                                  ),
                                 ],
                               )),
                               _td(Text('${u['created_at'] ?? ''}', style: const TextStyle(fontSize: 12.5))),
                               _td(Text('₹${u['wallet_balance'] ?? 0}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                               _td(_toggleButton(canBet, () => _toggle(id, 'can_bet'))),
                               _td(_toggleButton(isActive, () => _toggle(id, 'is_active'))),
-                              _td(
-                                IconButton(
-                                  tooltip: 'Adjust Balance',
-                                  onPressed: () => _openAdjustDialog(u),
-                                  icon: const Icon(Icons.account_balance_wallet_outlined, color: AppColors.primary, size: 19),
-                                ),
-                              ),
+                              _td(Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'View User Details',
+                                    constraints: const BoxConstraints(),
+                                    padding: const EdgeInsets.only(right: 6),
+                                    onPressed: widget.onOpenUser != null ? () => widget.onOpenUser!(id) : null,
+                                    icon: const Icon(Icons.visibility_outlined, color: AppColors.primary, size: 19),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Adjust Balance',
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
+                                    onPressed: () => _openAdjustDialog(u),
+                                    icon: const Icon(Icons.account_balance_wallet_outlined, color: AppColors.success, size: 19),
+                                  ),
+                                ],
+                              )),
                             ],
                           );
                         }),

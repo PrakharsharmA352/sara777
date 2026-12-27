@@ -73,9 +73,12 @@ $router->add('GET', '/v1/wallet/requests', [$wallet, 'requests'], 'user');
 
 // Protected Admin Console Routes (JWT role: admin)
 $router->add('GET', '/v1/admin/dashboard', [$admin, 'dashboard'], 'admin');
+$router->add('POST', '/v1/admin/change-password', [$admin, 'changeAdminPassword'], 'admin');
 $router->add('GET', '/v1/admin/users', [$admin, 'users'], 'admin');
+$router->add('GET', '/v1/admin/users/{id}', [$admin, 'userDetail'], 'admin');
 $router->add('PATCH', '/v1/admin/users/{id}/toggle', [$admin, 'toggleUser'], 'admin');
 $router->add('POST', '/v1/admin/users/{id}/adjust-balance', [$admin, 'adjustBalance'], 'admin');
+$router->add('POST', '/v1/admin/users/{id}/change-password', [$admin, 'changeUserPassword'], 'admin');
 
 $router->add('GET', '/v1/admin/markets', [$admin, 'listMarkets'], 'admin');
 $router->add('POST', '/v1/admin/markets', [$admin, 'saveMarket'], 'admin');

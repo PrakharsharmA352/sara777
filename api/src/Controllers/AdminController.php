@@ -23,6 +23,8 @@ final class AdminController
 
         $kpis = [
             'users' => (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn(),
+            'approved_users' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE is_active = 1')->fetchColumn(),
+            'unapproved_users' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE is_active = 0')->fetchColumn(),
             'today_registration' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE DATE(created_at) = CURDATE()')->fetchColumn(),
             'today_new_users_deposit' => (int) $pdo->query(
                 'SELECT COUNT(DISTINCT w.user_id) FROM wallet_requests w
@@ -34,8 +36,8 @@ final class AdminController
             'login_today' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE DATE(last_login_at) = CURDATE()')->fetchColumn(),
         ];
 
-        // Single Ank (0-9) breakdown
-        $ankSql = 'SELECT number_val, COALESCE(SUM(points), 0) AS total_points
+        // Single Ank (0-9) breakdown (points + count)
+        $ankSql = 'SELECT number_val, COUNT(*) AS bid_count, COALESCE(SUM(points), 0) AS total_points
                    FROM bids
                    WHERE bid_date = ? AND mode_key IN ("single_digits", "single_digits_bulk")
                      AND status != "reverted"';
@@ -53,10 +55,12 @@ final class AdminController
         $ankSt->execute($ankArgs);
 
         $singleAnk = array_fill(0, 10, 0.0);
+        $singleAnkCounts = array_fill(0, 10, 0);
         foreach ($ankSt->fetchAll() as $r) {
             $d = (int) $r['number_val'];
             if ($d >= 0 && $d <= 9) {
                 $singleAnk[$d] = (float) $r['total_points'];
+                $singleAnkCounts[$d] = (int) $r['bid_count'];
             }
         }
 
@@ -85,7 +89,7 @@ final class AdminController
         $wRow = $wSt->fetch();
 
         $recentDeposits = $pdo->query(
-            'SELECT w.id, u.name AS user_name, u.mobile, w.amount, w.status, w.created_at
+            'SELECT w.id, w.user_id, u.name AS user_name, u.mobile, w.amount, w.status, w.created_at
              FROM wallet_requests w
              INNER JOIN users u ON u.id = w.user_id
              WHERE w.type = "deposit"
@@ -98,6 +102,7 @@ final class AdminController
             'kpis' => $kpis,
             'markets' => $markets,
             'single_ank' => $singleAnk,
+            'single_ank_counts' => $singleAnkCounts,
             'financial_summary' => [
                 'total_bid_amount' => $totalBid,
                 'total_winning_amount' => $totalWin,
@@ -248,25 +253,53 @@ final class AdminController
     public function users(Request $req): never
     {
         $q = $req->query('q');
+        $filter = strtolower($req->query('filter', 'all'));
         $page = max(1, $req->queryInt('page', 1));
         $limit = min(100, max(10, $req->queryInt('limit', 25)));
         $offset = ($page - 1) * $limit;
 
-        $where = '';
+        $conds = [];
         $args = [];
         if ($q !== '') {
-            $where = 'WHERE name LIKE ? OR mobile LIKE ?';
-            $args = ["%$q%", "%$q%"];
+            $conds[] = '(u.name LIKE ? OR u.mobile LIKE ?)';
+            $args[] = "%$q%";
+            $args[] = "%$q%";
         }
 
+        switch ($filter) {
+            case 'approved':
+                $conds[] = 'u.is_active = 1';
+                break;
+            case 'unapproved':
+                $conds[] = 'u.is_active = 0';
+                break;
+            case 'today_reg':
+                $conds[] = 'DATE(u.created_at) = CURDATE()';
+                break;
+            case 'today_new_deposit':
+                $conds[] = 'DATE(u.created_at) = CURDATE() AND EXISTS (
+                    SELECT 1 FROM wallet_requests w
+                    WHERE w.user_id = u.id AND w.type = "deposit" AND w.status = "approved" AND DATE(w.created_at) = CURDATE()
+                )';
+                break;
+            case 'players_today':
+                $conds[] = 'EXISTS (SELECT 1 FROM bids b WHERE b.user_id = u.id AND b.bid_date = CURDATE())';
+                break;
+            case 'login_today':
+                $conds[] = 'DATE(u.last_login_at) = CURDATE()';
+                break;
+        }
+
+        $where = count($conds) > 0 ? ('WHERE ' . implode(' AND ', $conds)) : '';
+
         $pdo = Database::pdo();
-        $cSt = $pdo->prepare("SELECT COUNT(*) FROM users $where");
+        $cSt = $pdo->prepare("SELECT COUNT(*) FROM users u $where");
         $cSt->execute($args);
         $total = (int) $cSt->fetchColumn();
 
         $st = $pdo->prepare(
-            "SELECT id, name, mobile, email, wallet_balance, can_bet, is_active, last_login_at, created_at
-             FROM users $where ORDER BY id DESC LIMIT $limit OFFSET $offset"
+            "SELECT u.id, u.name, u.mobile, u.email, u.wallet_balance, u.can_bet, u.is_active, u.last_login_at, u.created_at
+             FROM users u $where ORDER BY u.id DESC LIMIT $limit OFFSET $offset"
         );
         $st->execute($args);
 
@@ -274,8 +307,158 @@ final class AdminController
             'total' => $total,
             'page' => $page,
             'limit' => $limit,
+            'filter' => $filter,
             'items' => $st->fetchAll(),
         ]);
+    }
+
+    public function userDetail(Request $req, array $params): never
+    {
+        $userId = (int) ($params['id'] ?? 0);
+        if ($userId <= 0) {
+            Response::error('Invalid user id', 422);
+        }
+
+        $pdo = Database::pdo();
+        $uSt = $pdo->prepare(
+            'SELECT id, name, mobile, email, wallet_balance, referral_code, can_bet, is_active, lang_code, result_alerts, last_login_at, created_at
+             FROM users WHERE id = ? LIMIT 1'
+        );
+        $uSt->execute([$userId]);
+        $user = $uSt->fetch();
+        if (!$user) {
+            Response::error('User not found', 404);
+        }
+
+        $bSt = $pdo->prepare('SELECT * FROM user_bank_accounts WHERE user_id = ? LIMIT 1');
+        $bSt->execute([$userId]);
+        $bank = $bSt->fetch() ?: null;
+
+        $sumReq = $pdo->prepare(
+            'SELECT
+               COALESCE(SUM(CASE WHEN type = "deposit" AND status = "approved" THEN amount ELSE 0 END), 0) AS total_deposit,
+               COALESCE(SUM(CASE WHEN type = "withdraw" AND status = "approved" THEN amount ELSE 0 END), 0) AS total_withdraw
+             FROM wallet_requests WHERE user_id = ?'
+        );
+        $sumReq->execute([$userId]);
+        $wrSum = $sumReq->fetch();
+
+        $sumBid = $pdo->prepare(
+            'SELECT
+               COALESCE(SUM(CASE WHEN status != "reverted" THEN points ELSE 0 END), 0) AS total_bid,
+               COALESCE(SUM(CASE WHEN status = "won" THEN won_amount ELSE 0 END), 0) AS total_winning
+             FROM bids WHERE user_id = ?'
+        );
+        $sumBid->execute([$userId]);
+        $bdSum = $sumBid->fetch();
+
+        $acSt = $pdo->prepare(
+            'SELECT id, amount, remark, created_at FROM wallet_transactions
+             WHERE user_id = ? AND source = "admin" AND direction = "credit"
+             ORDER BY id DESC LIMIT 100'
+        );
+        $acSt->execute([$userId]);
+
+        $adSt = $pdo->prepare(
+            'SELECT id, amount, remark, created_at FROM wallet_transactions
+             WHERE user_id = ? AND source = "admin" AND direction = "debit"
+             ORDER BY id DESC LIMIT 100'
+        );
+        $adSt->execute([$userId]);
+
+        $depSt = $pdo->prepare(
+            'SELECT id, method, amount, status, txn_ref, admin_note, created_at, processed_at
+             FROM wallet_requests WHERE user_id = ? AND type = "deposit"
+             ORDER BY id DESC LIMIT 100'
+        );
+        $depSt->execute([$userId]);
+
+        $witSt = $pdo->prepare(
+            'SELECT id, method, amount, status, payout_detail, admin_note, created_at, processed_at
+             FROM wallet_requests WHERE user_id = ? AND type = "withdraw"
+             ORDER BY id DESC LIMIT 100'
+        );
+        $witSt->execute([$userId]);
+
+        $bidsSt = $pdo->prepare(
+            'SELECT b.id, b.bid_date, b.session, b.mode_key, b.number_val, b.points, b.won_amount, b.status, b.created_at,
+                    m.name AS market_name
+             FROM bids b
+             INNER JOIN markets m ON m.id = b.market_id
+             WHERE b.user_id = ?
+             ORDER BY b.id DESC LIMIT 200'
+        );
+        $bidsSt->execute([$userId]);
+        $bids = $bidsSt->fetchAll();
+
+        $winnings = array_values(array_filter($bids, static fn($b) => ($b['status'] ?? '') === 'won'));
+
+        $txSt = $pdo->prepare(
+            'SELECT id, direction, source, amount, balance_before, balance_after, remark, created_at
+             FROM wallet_transactions WHERE user_id = ?
+             ORDER BY id DESC LIMIT 200'
+        );
+        $txSt->execute([$userId]);
+
+        Response::ok([
+            'user' => $user,
+            'bank' => $bank,
+            'summary' => [
+                'total_deposit' => (float) ($wrSum['total_deposit'] ?? 0),
+                'total_withdraw' => (float) ($wrSum['total_withdraw'] ?? 0),
+                'total_bid' => (float) ($bdSum['total_bid'] ?? 0),
+                'total_winning' => (float) ($bdSum['total_winning'] ?? 0),
+            ],
+            'admin_credits' => $acSt->fetchAll(),
+            'admin_debits' => $adSt->fetchAll(),
+            'deposit_requests' => $depSt->fetchAll(),
+            'withdraw_requests' => $witSt->fetchAll(),
+            'bids' => $bids,
+            'winnings' => $winnings,
+            'transactions' => $txSt->fetchAll(),
+        ]);
+    }
+
+    public function changeUserPassword(Request $req, array $params): never
+    {
+        $userId = (int) ($params['id'] ?? 0);
+        $newPass = $req->str('new_password');
+        if ($userId <= 0 || strlen($newPass) < 4) {
+            Response::error('Valid user id and password (min 4 chars) are required', 422);
+        }
+        $hash = password_hash($newPass, PASSWORD_BCRYPT);
+        $st = Database::pdo()->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+        $st->execute([$hash, $userId]);
+        if ($st->rowCount() === 0) {
+            Response::error('User not found or password unchanged', 404);
+        }
+        Response::ok(null, 'User password updated');
+    }
+
+    public function changeAdminPassword(Request $req, array $params, array $admin): never
+    {
+        $oldPass = $req->str('old_password');
+        $newPass = $req->str('new_password');
+        $confirm = $req->str('confirm_password');
+
+        if ($oldPass === '' || strlen($newPass) < 4) {
+            Response::error('Old password and new password (min 4 chars) are required', 422);
+        }
+        if ($confirm !== '' && $newPass !== $confirm) {
+            Response::error('New password and confirm password do not match', 422);
+        }
+
+        $pdo = Database::pdo();
+        $st = $pdo->prepare('SELECT password_hash FROM admins WHERE id = ? LIMIT 1');
+        $st->execute([(int) $admin['id']]);
+        $row = $st->fetch();
+        if (!$row || !password_verify($oldPass, (string) $row['password_hash'])) {
+            Response::error('Current password is incorrect', 401);
+        }
+
+        $hash = password_hash($newPass, PASSWORD_BCRYPT);
+        $pdo->prepare('UPDATE admins SET password_hash = ? WHERE id = ?')->execute([$hash, (int) $admin['id']]);
+        Response::ok(null, 'Admin password updated successfully');
     }
 
     public function toggleUser(Request $req, array $params): never
@@ -531,6 +714,8 @@ final class AdminController
     {
         $type = $req->query('type');
         $status = $req->query('status');
+        $date = $req->query('date');
+        $mode = strtolower($req->query('mode'));
         $sql = 'SELECT w.*, u.name AS user_name, u.mobile
                 FROM wallet_requests w
                 INNER JOIN users u ON u.id = w.user_id
@@ -545,7 +730,16 @@ final class AdminController
             $sql .= ' AND w.status = ?';
             $args[] = $status;
         }
-        $sql .= ' ORDER BY w.id DESC LIMIT 100';
+        if ($date !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            $sql .= ' AND DATE(w.created_at) = ?';
+            $args[] = $date;
+        }
+        if ($mode === 'auto') {
+            $sql .= ' AND w.method = "upi_auto"';
+        } elseif ($mode === 'manual') {
+            $sql .= ' AND w.method != "upi_auto"';
+        }
+        $sql .= ' ORDER BY w.id DESC LIMIT 200';
 
         $st = Database::pdo()->prepare($sql);
         $st->execute($args);
@@ -683,6 +877,8 @@ final class AdminController
         $date = $req->query('date', date('Y-m-d'));
         $marketId = $req->queryInt('market_id', 0);
         $status = $req->query('status');
+        $modeKey = $req->query('mode_key');
+        $session = strtolower($req->query('session'));
 
         $sql = 'SELECT b.*, u.name AS user_name, u.mobile, m.name AS market_name
                 FROM bids b
@@ -698,7 +894,15 @@ final class AdminController
             $sql .= ' AND b.status = ?';
             $args[] = $status;
         }
-        $sql .= ' ORDER BY b.id DESC LIMIT 200';
+        if ($modeKey !== '' && $modeKey !== 'all') {
+            $sql .= ' AND b.mode_key = ?';
+            $args[] = $modeKey;
+        }
+        if (in_array($session, ['open', 'close', 'full'], true)) {
+            $sql .= ' AND b.session = ?';
+            $args[] = $session;
+        }
+        $sql .= ' ORDER BY b.id DESC LIMIT 300';
 
         $st = Database::pdo()->prepare($sql);
         $st->execute($args);

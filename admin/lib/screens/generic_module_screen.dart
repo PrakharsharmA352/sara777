@@ -9,11 +9,13 @@ import '../widgets/dashboard_cards.dart';
 class GenericModuleScreen extends StatefulWidget {
   final String title;
   final String category;
+  final void Function(int userId)? onOpenUser;
 
   const GenericModuleScreen({
     super.key,
     required this.title,
     required this.category,
+    this.onOpenUser,
   });
 
   @override
@@ -525,10 +527,20 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
           ),
           ..._rows.map((r) {
             final id = int.tryParse('${r['id']}') ?? 0;
+            final uid = int.tryParse('${r['user_id'] ?? 0}') ?? 0;
             final pending = r['status'] == 'pending';
             return TableRow(children: [
               _td('$id'),
-              _td('${r['user_name'] ?? ''}'),
+              _tdWidget(MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: InkWell(
+                  onTap: (uid > 0 && widget.onOpenUser != null) ? () => widget.onOpenUser!(uid) : null,
+                  child: Text(
+                    '${r['user_name'] ?? ''}',
+                    style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              )),
               _td('${r['mobile'] ?? ''}'),
               _td('${r['method'] ?? ''}'),
               _td('₹${r['amount'] ?? 0}'),
@@ -617,17 +629,29 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
           decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
           children: [_th('#'), _th('User'), _th('Game Name'), _th('Session'), _th('Mode'), _th('Number'), _th('Points'), _th('Won'), _th('Status')],
         ),
-        ..._rows.map((b) => TableRow(children: [
-              _td('${b['id']}'),
-              _td('${b['user_name'] ?? ''}'),
-              _td('${b['market_name'] ?? ''}'),
-              _td('${b['session'] ?? ''}'),
-              _td('${b['mode_key'] ?? ''}'),
-              _td('${b['number_val'] ?? ''}'),
-              _td('₹${b['points'] ?? 0}'),
-              _td('₹${b['won_amount'] ?? 0}'),
-              _td('${b['status'] ?? ''}'),
-            ])),
+        ..._rows.map((b) {
+              final uid = int.tryParse('${b['user_id'] ?? 0}') ?? 0;
+              return TableRow(children: [
+                _td('${b['id']}'),
+                _tdWidget(MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: InkWell(
+                    onTap: (uid > 0 && widget.onOpenUser != null) ? () => widget.onOpenUser!(uid) : null,
+                    child: Text(
+                      '${b['user_name'] ?? ''}',
+                      style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                )),
+                _td('${b['market_name'] ?? ''}'),
+                _td('${b['session'] ?? ''}'),
+                _td('${b['mode_key'] ?? ''}'),
+                _td('${b['number_val'] ?? ''}'),
+                _td('₹${b['points'] ?? 0}'),
+                _td('₹${b['won_amount'] ?? 0}'),
+                _td('${b['status'] ?? ''}'),
+              ]);
+            }),
       ],
     );
   }

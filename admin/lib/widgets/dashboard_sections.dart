@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../utils/web_actions.dart';
 import 'dashboard_cards.dart';
 
 class SingleAnkFilterCard extends StatefulWidget {
@@ -250,12 +251,14 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
   final Map<String, dynamic> summary;
   final List<Map<String, dynamic>> recentDeposits;
   final void Function(String menuTitle) onNavigate;
+  final void Function(int userId)? onUserTap;
 
   const FinancialSummaryAndHistoryCard({
     super.key,
     required this.summary,
     required this.recentDeposits,
     required this.onNavigate,
+    this.onUserTap,
   });
 
   @override
@@ -341,23 +344,37 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
                           : status == 'rejected'
                               ? AppColors.danger
                               : AppColors.primary;
+                      final userId = int.tryParse('${row['user_id'] ?? 0}') ?? 0;
+                      final mobile = '${row['mobile'] ?? ''}';
                       return TableRow(
                         children: [
                           _td(Text('${row['id']}', style: const TextStyle(fontSize: 13))),
-                          _td(Text(
-                            '${row['user_name'] ?? ''}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w500,
+                          _td(MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: InkWell(
+                              onTap: (userId > 0 && onUserTap != null) ? () => onUserTap!(userId) : null,
+                              child: Text(
+                                '${row['user_name'] ?? ''}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
                             ),
                           )),
                           _td(Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('${row['mobile'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                              Text(mobile, style: const TextStyle(fontSize: 13)),
                               const SizedBox(width: 6),
-                              const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                              MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: InkWell(
+                                  onTap: () => openExternalUrl('https://api.whatsapp.com/send?phone=91$mobile'),
+                                  child: const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                                ),
+                              ),
                             ],
                           )),
                           _td(Text('₹${row['amount'] ?? 0}', style: const TextStyle(fontSize: 13))),

@@ -7,9 +7,11 @@ import '../widgets/dashboard_cards.dart';
 import '../widgets/dashboard_sections.dart';
 import '../widgets/sidebar_menu.dart';
 import '../widgets/top_header.dart';
+import 'change_password_screen.dart';
 import 'declare_result_screen.dart';
 import 'generic_module_screen.dart';
 import 'satta_sync_screen.dart';
+import 'user_detail_screen.dart';
 import 'user_management_screen.dart';
 import 'winning_prediction_screen.dart';
 
@@ -23,12 +25,15 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String _activeMenu = 'Dashboard';
+  String _userFilter = 'all';
+  int? _selectedUserId;
   bool _sidebarCollapsed = false;
 
   bool _loading = true;
   Map<String, dynamic> _kpis = const {};
   List<Map<String, dynamic>> _markets = [];
   List<dynamic> _singleAnk = List.filled(10, 0);
+  List<dynamic> _singleAnkCounts = List.filled(10, 0);
   Map<String, dynamic> _financialSummary = const {};
   List<Map<String, dynamic>> _recentDeposits = [];
   int _overdueResultsCount = 0;
@@ -56,6 +61,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _kpis = Map<String, dynamic>.from((data['kpis'] as Map?) ?? {});
           _markets = ((data['markets'] as List?) ?? []).cast<Map<String, dynamic>>();
           _singleAnk = (data['single_ank'] as List?) ?? List.filled(10, 0);
+          _singleAnkCounts = (data['single_ank_counts'] as List?) ?? List.filled(10, 0);
           _financialSummary = Map<String, dynamic>.from((data['financial_summary'] as Map?) ?? {});
           _recentDeposits = ((data['recent_deposits'] as List?) ?? []).cast<Map<String, dynamic>>();
           _overdueResultsCount = int.tryParse('${data['overdue_results_count'] ?? 0}') ?? 0;
@@ -85,7 +91,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: SidebarMenu(
                 activeTitle: _activeMenu,
                 onSelect: (title) {
-                  setState(() => _activeMenu = title);
+                  setState(() {
+                    _activeMenu = title;
+                    _selectedUserId = null;
+                    if (title == 'User Management') _userFilter = 'all';
+                  });
                   Navigator.of(context).pop();
                   if (title == 'Dashboard') _loadDashboard();
                 },
@@ -97,7 +107,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             SidebarMenu(
               activeTitle: _activeMenu,
               onSelect: (title) {
-                setState(() => _activeMenu = title);
+                setState(() {
+                  _activeMenu = title;
+                  _selectedUserId = null;
+                  if (title == 'User Management') _userFilter = 'all';
+                });
                 if (title == 'Dashboard') _loadDashboard();
               },
             ),
@@ -113,8 +127,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     }
                   },
                   onHomeTap: () {
-                    setState(() => _activeMenu = 'Dashboard');
+                    setState(() {
+                      _activeMenu = 'Dashboard';
+                      _selectedUserId = null;
+                    });
                     _loadDashboard();
+                  },
+                  onChangePasswordTap: () {
+                    setState(() {
+                      _activeMenu = 'Change Password';
+                      _selectedUserId = null;
+                    });
                   },
                 ),
                 Expanded(
@@ -148,14 +171,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  void _openUsersFiltered(String filter) {
+    setState(() {
+      _activeMenu = 'User Management';
+      _userFilter = filter;
+      _selectedUserId = null;
+    });
+  }
+
+  void _openUserDetail(int userId) {
+    setState(() {
+      _activeMenu = 'User Management';
+      _selectedUserId = userId;
+    });
+  }
+
   Widget _buildActiveScreen() {
+    if (_selectedUserId != null && _selectedUserId! > 0) {
+      return UserDetailScreen(
+        key: ValueKey('user_${_selectedUserId!}'),
+        userId: _selectedUserId!,
+        onBack: () => setState(() => _selectedUserId = null),
+      );
+    }
+
     switch (_activeMenu) {
       case 'Dashboard':
         return _buildDashboardContent();
+      case 'Change Password':
+        return const ChangePasswordScreen();
       case 'Live API Sync':
         return const SattaSyncScreen();
       case 'User Management':
-        return const UserManagementScreen();
+        return UserManagementScreen(
+          initialFilter: _userFilter,
+          onOpenUser: _openUserDetail,
+        );
       case 'Declare Result':
         return const DeclareResultScreen();
       case 'Winning Prediction':
@@ -165,29 +216,45 @@ class _DashboardScreenState extends State<DashboardScreen> {
           key: ValueKey(_activeMenu),
           title: _activeMenu,
           category: 'Dashboards',
+          onOpenUser: _openUserDetail,
         );
     }
   }
 
   Widget _buildDashboardContent() {
-    final kpiList = <KpiCardData>[
-      KpiCardData(label: 'Users', value: '${_kpis['users'] ?? 0}', icon: Icons.person_outline),
-      KpiCardData(
-          label: 'Today Registration',
-          value: '${_kpis['today_registration'] ?? 0}',
-          icon: Icons.local_offer_outlined),
-      KpiCardData(
-          label: 'Today New Users Deposit',
-          value: '${_kpis['today_new_users_deposit'] ?? 0}',
-          icon: Icons.how_to_reg_outlined),
-      KpiCardData(
-          label: 'Players ( Today )',
-          value: '${_kpis['players_today'] ?? 0}',
-          icon: Icons.local_offer_outlined),
-      KpiCardData(
-          label: 'Login ( Today )',
-          value: '${_kpis['login_today'] ?? 0}',
-          icon: Icons.local_offer_outlined),
+    final kpiList = <(KpiCardData, VoidCallback)>[
+      (
+        KpiCardData(label: 'Users', value: '${_kpis['users'] ?? 0}', icon: Icons.person_outline),
+        () => _openUsersFiltered('all'),
+      ),
+      (
+        KpiCardData(
+            label: 'Today Registration',
+            value: '${_kpis['today_registration'] ?? 0}',
+            icon: Icons.local_offer_outlined),
+        () => _openUsersFiltered('today_reg'),
+      ),
+      (
+        KpiCardData(
+            label: 'Today New Users Deposit',
+            value: '${_kpis['today_new_users_deposit'] ?? 0}',
+            icon: Icons.how_to_reg_outlined),
+        () => _openUsersFiltered('today_new_deposit'),
+      ),
+      (
+        KpiCardData(
+            label: 'Players ( Today )',
+            value: '${_kpis['players_today'] ?? 0}',
+            icon: Icons.local_offer_outlined),
+        () => _openUsersFiltered('players_today'),
+      ),
+      (
+        KpiCardData(
+            label: 'Login ( Today )',
+            value: '${_kpis['login_today'] ?? 0}',
+            icon: Icons.local_offer_outlined),
+        () => _openUsersFiltered('login_today'),
+      ),
     ];
 
     return Column(
@@ -266,8 +333,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
         const SizedBox(height: 20),
         WelcomeBannerCard(
-          totalUsers: int.tryParse('${_kpis['users'] ?? 0}') ?? 0,
-          activePlayers: int.tryParse('${_kpis['players_today'] ?? 0}') ?? 0,
+          approvedUsers: int.tryParse('${_kpis['approved_users'] ?? _kpis['users'] ?? 0}') ?? 0,
+          unapprovedUsers: int.tryParse('${_kpis['unapproved_users'] ?? 0}') ?? 0,
+          onApprovedTap: () => _openUsersFiltered('approved'),
+          onUnapprovedTap: () => _openUsersFiltered('unapproved'),
         ),
         const SizedBox(height: 20),
         LayoutBuilder(
@@ -285,7 +354,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               spacing: 16,
               runSpacing: 16,
               children: kpiList
-                  .map((card) => SizedBox(width: itemWidth, child: KpiStatCard(data: card)))
+                  .map((pair) => SizedBox(
+                        width: itemWidth,
+                        child: KpiStatCard(data: pair.$1, onTap: pair.$2),
+                      ))
                   .toList(),
             );
           },
@@ -318,9 +390,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 final amt = (i < _singleAnk.length)
                     ? (double.tryParse('${_singleAnk[i]}') ?? 0).round()
                     : 0;
+                final cnt = (i < _singleAnkCounts.length)
+                    ? (int.tryParse('${_singleAnkCounts[i]}') ?? 0)
+                    : 0;
                 return SizedBox(
                   width: itemWidth,
-                  child: SingleAnkCard(ankNumber: i, totalBidAmount: amt),
+                  child: SingleAnkCard(ankNumber: i, totalBids: cnt, totalBidAmount: amt),
                 );
               }),
             );
@@ -339,7 +414,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         FinancialSummaryAndHistoryCard(
           summary: _financialSummary,
           recentDeposits: _recentDeposits,
-          onNavigate: (title) => setState(() => _activeMenu = title),
+          onNavigate: (title) => setState(() {
+            _activeMenu = title;
+            _selectedUserId = null;
+          }),
+          onUserTap: _openUserDetail,
         ),
       ],
     );
