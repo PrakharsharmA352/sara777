@@ -338,3 +338,55 @@ sudo systemctl reload nginx || true
 - `https://sara777.work/api/v1/notifications`
 - `https://sara777.work/admin` (Hard-refresh browser with `Ctrl+Shift+R` after deploy to load new assets/JS)
 - Authenticated Admin API: `GET https://sara777.work/api/v1/admin/results/pending-overdue`
+
+---
+
+## 11. Latest Release Update (2026-12-27)
+
+> **Database Changes:** **NONE (No DB migration required).** Existing `myapp_db` tables & live data remain 100% intact.
+
+### What Changed in This Release
+1. **PHP API (`api/`):**
+   - `api/public/index.php` & `api/src/Controllers/AdminController.php`:
+     - Added `GET /v1/admin/users/{id}` (full User Detail & all 7 history tables).
+     - Added `POST /v1/admin/users/{id}/change-password` (reset player password).
+     - Added `POST /v1/admin/change-password` (change admin password).
+     - Added `?filter=` support on `GET /v1/admin/users` (`all`, `approved`, `unapproved`, `today_reg`, `today_new_deposit`, `players_today`, `login_today`).
+     - Added `date` & `mode=auto|manual` filters on `GET /v1/admin/wallet-requests`.
+     - Added `mode_key` & `session` filters on `GET /v1/admin/reports/bids`.
+     - Added `approved_users`, `unapproved_users`, `single_ank_counts`, and `user_id` on `recent_deposits` in `GET /v1/admin/dashboard`.
+   - `api/src/Controllers/MarketController.php` — Keeps markets in fixed `open_time ASC, sort_order ASC, id ASC` order (closed markets stay in place instead of moving to bottom).
+   - `api/src/Core/MarketScheduleHelper.php` — Renamed `"Betting Open"` -> **`"Market Running"`**.
+2. **Admin Panel Web (`admin/build/web/`):**
+   - Clickable KPI cards & Welcome Banner stats opening filtered User Management lists.
+   - Full `UserDetailScreen` (matching `userviews.php`), `ChangePasswordScreen`, real browser Fullscreen zoom toggle in topbar, `Download Excel (CSV)` export on User Management.
+   - Dashboard `Game Report` View buttons pass exact `date`, `status=pending`, and `mode=auto|manual` filters.
+   - Bid History / Winning Report filters (`Date`, `Game Name`, `Game Type`, `Session`), Deposit/Withdraw status & mode chips, Approve/Reject confirm dialogs, clickable WhatsApp & Call icons.
+3. **Mobile App (`lib/` & `android/`):**
+   - Removed duplicate text label under game mode images (`lib/screens/game_modes_screen.dart`).
+   - Renamed `"Betting Open"` -> `"Market Running"` (`lib/app/translations.dart`).
+   - Real installed UPI app detection (`GPay`, `PhonePe`, `Paytm` + generic fallback) via `AndroidManifest.xml` `<queries>` + `upi://pay` launch + mandatory UTR / Transaction ID (`lib/screens/payment_qr_screen.dart`).
+   - Enabled R8 minification & resource shrinking (`android/app/build.gradle.kts`, `android/app/proguard-rules.pro`) for **<20 MB split-per-abi APKs**.
+
+### Steps to Update Live AWS Server
+```bash
+cd /var/www/sara777
+git pull origin main
+
+# PHP syntax check on modified files
+php -l api/public/index.php
+php -l api/src/Controllers/AdminController.php
+php -l api/src/Controllers/MarketController.php
+php -l api/src/Core/MarketScheduleHelper.php
+
+# Reload PHP-FPM / Nginx (if opcode caching is enabled)
+sudo systemctl reload php8.1-fpm || true
+sudo systemctl reload nginx || true
+```
+*(After deploying, hard-refresh **`https://sara777.work/admin`** with `Ctrl + Shift + R`.)*
+
+### Build Small Mobile APKs (<20 MB)
+```bash
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/app/outputs/symbols
+```
+Share `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` with Android users.
