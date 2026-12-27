@@ -71,39 +71,44 @@ class _SelectMarketScreenState extends State<SelectMarketScreen> {
                       child: Text('no_records_yet'.tr, style: const TextStyle(color: AppColors.textMuted)),
                     );
                   }
-                  return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(74, 4, 74, 20),
-                    itemCount: markets.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
-                    itemBuilder: (_, i) {
-                      final m = markets[i];
-                      final id = int.tryParse('${m['id'] ?? 0}') ?? 0;
-                      final name = '${m['name'] ?? ''}';
-                      return Material(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(4),
-                        child: InkWell(
+                  return RefreshIndicator(
+                    color: AppColors.primary,
+                    onRefresh: session.fetchMarkets,
+                    child: ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(74, 4, 74, 20),
+                      itemCount: markets.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
+                      itemBuilder: (_, i) {
+                        final m = markets[i];
+                        final id = int.tryParse('${m['id'] ?? 0}') ?? 0;
+                        final name = '${m['name'] ?? ''}';
+                        return Material(
+                          color: AppColors.primary,
                           borderRadius: BorderRadius.circular(4),
-                          onTap: () => Get.to(() => _MarketChartScreen(marketId: id, market: name)),
-                          child: Container(
-                            height: 36,
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.3,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(4),
+                            onTap: () => Get.to(() => _MarketChartScreen(marketId: id, market: name)),
+                            child: Container(
+                              height: 36,
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.3,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   );
                 }),
               ),

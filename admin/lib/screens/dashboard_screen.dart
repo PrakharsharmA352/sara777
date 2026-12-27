@@ -27,6 +27,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _activeMenu = 'Dashboard';
   String _userFilter = 'all';
   int? _selectedUserId;
+  int _refreshTick = 0;
   String? _moduleDate;
   String? _moduleStatus;
   String? _moduleMode;
@@ -150,25 +151,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   },
                 ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: EdgeInsets.all(MediaQuery.of(context).size.width < 600 ? 12 : 24),
-                          child: _buildActiveScreen(),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          width: double.infinity,
-                          color: AppColors.footerBg,
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                          child: const Text(
-                            '2026 © Sara777.',
-                            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                  child: RefreshIndicator(
+                    color: AppColors.primary,
+                    onRefresh: () async {
+                      if (_selectedUserId == null && _activeMenu == 'Dashboard') {
+                        await _loadDashboard();
+                      } else {
+                        setState(() => _refreshTick++);
+                      }
+                    },
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.all(MediaQuery.of(context).size.width < 600 ? 12 : 24),
+                            child: _buildActiveScreen(),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            color: AppColors.footerBg,
+                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                            child: const Text(
+                              '2026 © Sara777.',
+                              style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -198,7 +210,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildActiveScreen() {
     if (_selectedUserId != null && _selectedUserId! > 0) {
       return UserDetailScreen(
-        key: ValueKey('user_${_selectedUserId!}'),
+        key: ValueKey('user_${_selectedUserId!}_$_refreshTick'),
         userId: _selectedUserId!,
         onBack: () => setState(() => _selectedUserId = null),
       );
@@ -208,21 +220,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case 'Dashboard':
         return _buildDashboardContent();
       case 'Change Password':
-        return const ChangePasswordScreen();
+        return ChangePasswordScreen(key: ValueKey('cp_$_refreshTick'));
       case 'Live API Sync':
-        return const SattaSyncScreen();
+        return SattaSyncScreen(key: ValueKey('sync_$_refreshTick'));
       case 'User Management':
         return UserManagementScreen(
+          key: ValueKey('users_${_userFilter}_$_refreshTick'),
           initialFilter: _userFilter,
           onOpenUser: _openUserDetail,
         );
       case 'Declare Result':
-        return const DeclareResultScreen();
+        return DeclareResultScreen(key: ValueKey('declare_$_refreshTick'));
       case 'Winning Prediction':
-        return const WinningPredictionScreen();
+        return WinningPredictionScreen(key: ValueKey('predict_$_refreshTick'));
       default:
         return GenericModuleScreen(
-          key: ValueKey('$_activeMenu|${_moduleDate ?? ''}|${_moduleStatus ?? ''}|${_moduleMode ?? ''}'),
+          key: ValueKey('$_activeMenu|${_moduleDate ?? ''}|${_moduleStatus ?? ''}|${_moduleMode ?? ''}|$_refreshTick'),
           title: _activeMenu,
           category: 'Dashboards',
           onOpenUser: _openUserDetail,
