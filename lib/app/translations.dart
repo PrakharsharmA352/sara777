@@ -184,7 +184,7 @@ class AppTranslations extends Translations {
           'code_copied': 'Referral code copied!',
           'share_whatsapp': 'Share on WhatsApp',
           'betting_open': 'Market Running',
-          'close_only': 'Close Open',
+          'close_only': 'Market Running',
           'market_closed_title': 'Market Closed',
           'market_closed_msg': 'This market is closed right now. Betting is only allowed during open market timings.',
           'open_session_closed_msg': 'Open session is closed. Only Close session betting is available now.',

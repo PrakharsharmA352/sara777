@@ -11,6 +11,71 @@ use DateTimeZone;
  */
 final class MarketScheduleHelper
 {
+    /**
+     * Exact whitelist of markets allowed to be visible in Sara777 app & synced by cron.
+     *
+     * @return array<int, string>
+     */
+    public static function allowedMarkets(): array
+    {
+        return [
+            // Main 37 list
+            'KARNATAKA DAY',
+            'SRIDEVI MORNING',
+            'MILAN MORNING',
+            'TIME BAZAR MORNING',
+            'BALAJI',
+            'MADHUR MORNING',
+            'SRIDEVI',
+            'PADMAVATHI',
+            'MADHURI',
+            'KALYAN MORNING',
+            'JANTA MORNING',
+            'TIME BAZAR',
+            'PRABHAT',
+            'WORLI MUMBAI DAY',
+            'MADHUR DAY',
+            'TIME BAZAR DAY',
+            'CENTRAL BOMBAY',
+            'MILAN DAY',
+            'RAJDHANI DAY',
+            'MAIN BAZAR DAY',
+            'SUPREME DAY',
+            'KALYAN',
+            'KARNATAKA NIGHT',
+            'MADHURI NIGHT',
+            'SRIDEVI NIGHT',
+            'PADMAVATHI NIGHT',
+            'MADHUR NIGHT',
+            'SUPREME NIGHT',
+            'MILAN NIGHT',
+            'WORLI MUMBAI',
+            'RAJDHANI NIGHT',
+            'OLD MAIN MUMBAI',
+            'BOMBAY NIGHT',
+            'KALYAN NIGHT',
+            'RATAN KHATRI',
+            'OLD MUMBAI',
+            'MAIN BAZAR',
+            // Additional 8 markets
+            'CENTRAL MUMBAI',
+            'MAHAKAL',
+            'TARA MUMBAI DAY',
+            'TARA MUMBAI NIGHT',
+            'SRIDEVI DAY',
+            'SUPREME MORNING',
+            'BAJRNAG MORNING',
+            'BAJRANG MORNING',
+            'BAJRANG NIGHT',
+        ];
+    }
+
+    public static function isAllowedMarket(string $name): bool
+    {
+        $normalized = strtoupper(trim((string) preg_replace('/\s+/', ' ', $name)));
+        return in_array($normalized, self::allowedMarkets(), true);
+    }
+
     public static function tz(): DateTimeZone
     {
         return new DateTimeZone('Asia/Kolkata');
@@ -152,9 +217,7 @@ final class MarketScheduleHelper
         }
 
         $isOpen = $openOpen || $closeOpen;
-        $label = !$isOpen
-            ? 'Market Close'
-            : ($openOpen ? 'Market Running' : 'Close Only');
+        $label = $isOpen ? 'Market Running' : 'Market Close';
 
         return [
             'draw_date' => $drawDate,

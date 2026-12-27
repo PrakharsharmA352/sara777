@@ -116,7 +116,7 @@ final class SattaSyncService
                     continue;
                 }
                 $name = strtoupper(trim((string) ($item['name'] ?? '')));
-                if ($name === '') {
+                if ($name === '' || !MarketScheduleHelper::isAllowedMarket($name)) {
                     continue;
                 }
 

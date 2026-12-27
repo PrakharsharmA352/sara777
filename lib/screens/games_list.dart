@@ -407,7 +407,7 @@ class _MarketCard extends StatelessWidget {
                 children: [
                   Text(
                     isOpen
-                        ? (openSessionOpen ? 'betting_open'.tr : 'close_only'.tr)
+                        ? 'betting_open'.tr
                         : 'market_close'.tr,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

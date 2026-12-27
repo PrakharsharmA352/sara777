@@ -59,6 +59,11 @@ final class MarketController
         }
         unset($row);
 
+        $markets = array_values(array_filter(
+            $markets,
+            static fn(array $m): bool => MarketScheduleHelper::isAllowedMarket((string) ($m['name'] ?? ''))
+        ));
+
         // Keep markets in their fixed opening-time order (closed games stay in place)
         Response::ok($markets);
     }
