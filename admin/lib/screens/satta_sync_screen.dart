@@ -348,7 +348,7 @@ class _SattaSyncScreenState extends State<SattaSyncScreen> {
                         ..._markets.map((m) {
                           final active = m['is_active'] == 1 || m['is_active'] == true;
                           final isOpen = m['is_open_for_betting'] == true;
-                          final label = '${m['status_label'] ?? (isOpen ? 'Betting Open' : 'Market Close')}';
+                          final label = '${m['status_label'] ?? (isOpen ? 'Market Running' : 'Market Close')}';
                           return TableRow(children: [
                             _td('${m['id']}'),
                             _td('${m['name']}'),

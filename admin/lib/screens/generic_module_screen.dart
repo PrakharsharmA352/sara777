@@ -782,7 +782,7 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
                 _td('${m['open_time']}'),
                 _td('${m['close_time']}'),
                 _td('${m['result_display'] ?? '*** - ** - ***'}'),
-                _td('${m['status_label'] ?? (m['is_open_for_betting'] == true ? 'Betting Open' : 'Market Close')}'),
+                _td('${m['status_label'] ?? (m['is_open_for_betting'] == true ? 'Market Running' : 'Market Close')}'),
                 _td((m['is_active'] == 1 || m['is_active'] == true) ? 'Yes' : 'No'),
                 _tdWidget(ElevatedButton(
                   onPressed: () => _openMarketDialog(m),

@@ -154,7 +154,7 @@ final class MarketScheduleHelper
         $isOpen = $openOpen || $closeOpen;
         $label = !$isOpen
             ? 'Market Close'
-            : ($openOpen ? 'Betting Open' : 'Close Only');
+            : ($openOpen ? 'Market Running' : 'Close Only');
 
         return [
             'draw_date' => $drawDate,

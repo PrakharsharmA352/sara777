@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app/theme.dart';
 import '../controllers/app_session.dart';
 import '../services/api_service.dart';
 
-/// UPI / QR Payment checkout screen wired to POST /api/v1/wallet/deposit-request.
+/// UPI / QR Payment checkout screen wired to real installed UPI apps
+/// and POST /api/v1/wallet/deposit-request (manual UTR verification).
 class PaymentQrScreen extends StatefulWidget {
   const PaymentQrScreen({super.key});
 
@@ -14,9 +16,55 @@ class PaymentQrScreen extends StatefulWidget {
   State<PaymentQrScreen> createState() => _PaymentQrScreenState();
 }
 
+class _InstalledUpiApp {
+  final String method;
+  final String label;
+  final String asset;
+  final String scheme;
+
+  const _InstalledUpiApp({
+    required this.method,
+    required this.label,
+    required this.asset,
+    required this.scheme,
+  });
+}
+
 class _PaymentQrScreenState extends State<PaymentQrScreen> {
   final _utrCtrl = TextEditingController();
   bool _submitting = false;
+  bool _checkingApps = true;
+  bool _anyUpiAvailable = false;
+  String _selectedMethod = 'upi_auto';
+  bool _upiLaunched = false;
+  List<_InstalledUpiApp> _availableApps = [];
+
+  static const _candidates = <_InstalledUpiApp>[
+    _InstalledUpiApp(
+      method: 'gpay',
+      label: 'google_pay',
+      asset: 'assets/images/googlepay.png',
+      scheme: 'tez://upi/pay',
+    ),
+    _InstalledUpiApp(
+      method: 'phonepe',
+      label: 'phonepe',
+      asset: 'assets/images/phonpe.png',
+      scheme: 'phonepe://pay',
+    ),
+    _InstalledUpiApp(
+      method: 'paytm',
+      label: 'paytm',
+      asset: 'assets/images/paytm.png',
+      scheme: 'paytmmp://pay',
+    ),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _detectInstalledUpiApps();
+  }
 
   @override
   void dispose() {
@@ -24,22 +72,104 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
     super.dispose();
   }
 
-  Future<void> _submitDeposit(String method, int amount) async {
+  Future<void> _detectInstalledUpiApps() async {
+    final found = <_InstalledUpiApp>[];
+    for (final app in _candidates) {
+      try {
+        final uri = Uri.parse(app.scheme);
+        if (await canLaunchUrl(uri)) {
+          found.add(app);
+        }
+      } catch (_) {}
+    }
+
+    bool anyUpi = false;
+    try {
+      anyUpi = await canLaunchUrl(Uri.parse('upi://pay'));
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _availableApps = found;
+        _anyUpiAvailable = anyUpi;
+        _checkingApps = false;
+      });
+    }
+  }
+
+  Uri _buildUpiUri(String schemeBase, String upiId, int amount) {
+    final query = {
+      'pa': upiId,
+      'pn': 'Sara777',
+      'am': amount.toStringAsFixed(2),
+      'cu': 'INR',
+      'tn': 'Sara777 Add Funds',
+    };
+    final base = Uri.parse(schemeBase);
+    return base.replace(queryParameters: query);
+  }
+
+  Future<void> _launchUpiApp({
+    required String method,
+    required String schemeBase,
+    required String upiId,
+    required int amount,
+  }) async {
+    setState(() => _selectedMethod = method);
+    final uri = _buildUpiUri(schemeBase, upiId, amount);
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (ok && mounted) {
+        setState(() => _upiLaunched = true);
+        Get.snackbar(
+          'payment'.tr,
+          'Complete payment in your UPI app, then enter UTR / Transaction ID below to submit.',
+          snackPosition: SnackPosition.BOTTOM,
+          duration: const Duration(seconds: 4),
+        );
+      } else {
+        Get.snackbar(
+          'error'.tr,
+          'Could not open selected UPI app. Please scan QR & enter UTR below.',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } catch (_) {
+      Get.snackbar(
+        'error'.tr,
+        'Unable to launch UPI app. Please scan QR & enter UTR below.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
+  }
+
+  Future<void> _submitDeposit(int amount) async {
     if (_submitting) return;
+    final utr = _utrCtrl.text.trim();
+    if (utr.length < 6) {
+      Get.snackbar(
+        'error'.tr,
+        'Please enter a valid UTR / Transaction ID (min 6 characters) after completing payment.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+
     setState(() => _submitting = true);
     try {
       final session = Get.find<AppSession>();
       await session.api.post('/wallet/deposit-request', {
         'amount': amount,
-        'method': method,
-        if (_utrCtrl.text.trim().isNotEmpty) 'txn_ref': _utrCtrl.text.trim(),
+        'method': _selectedMethod,
+        'txn_ref': utr,
       });
       if (mounted) {
         Get.back();
         Get.snackbar(
           'payment'.tr,
-          'Deposit request of ₹$amount submitted for approval',
+          'Deposit request of ₹$amount submitted (UTR: $utr). Balance will be added once payment is verified.',
           snackPosition: SnackPosition.BOTTOM,
+          duration: const Duration(seconds: 4),
         );
       }
     } on ApiException catch (e) {
@@ -151,13 +281,6 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
                     ),
                   );
                 }),
-                const SizedBox(height: 18),
-                TextField(
-                  controller: _utrCtrl,
-                  decoration: const InputDecoration(
-                    hintText: 'Enter UTR / Transaction ID (Optional)',
-                  ),
-                ),
                 const SizedBox(height: 20),
                 Text(
                   'choose_payment_method'.tr,
@@ -165,35 +288,96 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF4A4A4A)),
                 ),
                 const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _UpiMethodCard(
-                        asset: 'assets/images/googlepay.png',
-                        label: 'google_pay'.tr,
-                        onTap: () => _submitDeposit('gpay', amount),
+                if (_checkingApps)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF1750E1)),
+                  )
+                else if (_availableApps.isEmpty && !_anyUpiAvailable)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8E1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFFE082)),
+                    ),
+                    child: const Text(
+                      'No UPI app detected on this device. Please scan the QR code above using any UPI app and enter the UTR number below.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12.5, color: Color(0xFF6D4C00)),
+                    ),
+                  )
+                else ...[
+                  for (final app in _availableApps) ...[
+                    _UpiMethodCard(
+                      asset: app.asset,
+                      label: app.label.tr,
+                      onTap: () => _launchUpiApp(
+                        method: app.method,
+                        schemeBase: app.scheme,
+                        upiId: session.upiId,
+                        amount: amount,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _UpiMethodCard(
-                        asset: 'assets/images/paytm.png',
-                        label: 'paytm'.tr,
-                        onTap: () => _submitDeposit('paytm', amount),
-                      ),
-                    ),
+                    const SizedBox(height: 10),
                   ],
-                ),
-                const SizedBox(height: 12),
-                _UpiMethodCard(
-                  asset: 'assets/images/phonpe.png',
-                  label: 'phonepe'.tr,
-                  onTap: () => _submitDeposit('phonepe', amount),
-                ),
-                if (_submitting) ...[
-                  const SizedBox(height: 18),
-                  const CircularProgressIndicator(color: Color(0xFF1750E1)),
+                  if (_anyUpiAvailable)
+                    OutlinedButton.icon(
+                      onPressed: () => _launchUpiApp(
+                        method: 'upi_auto',
+                        schemeBase: 'upi://pay',
+                        upiId: session.upiId,
+                        amount: amount,
+                      ),
+                      icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+                      label: const Text('Open Any UPI App'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 46),
+                        foregroundColor: const Color(0xFF1750E1),
+                        side: const BorderSide(color: Color(0xFF1750E1)),
+                      ),
+                    ),
                 ],
+                const SizedBox(height: 18),
+                TextField(
+                  controller: _utrCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'UTR / Transaction ID *',
+                    hintText: _upiLaunched
+                        ? 'Enter 12-digit UTR from payment receipt'
+                        : 'Enter UTR / Transaction ID after paying',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton(
+                    onPressed: _submitting ? null : () => _submitDeposit(amount),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF1750E1),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    child: _submitting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Text(
+                            'Submit Payment Reference (UTR)',
+                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Note: Wallet balance is credited only after payment verification.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
               ],
             ),
           ),
