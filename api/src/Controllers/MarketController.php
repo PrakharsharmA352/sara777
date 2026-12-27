@@ -21,7 +21,7 @@ final class MarketController
             'SELECT id, name, open_time, close_time, is_active, sort_order
              FROM markets
              WHERE is_active = 1
-             ORDER BY sort_order ASC, id ASC'
+             ORDER BY open_time ASC, sort_order ASC, id ASC'
         )->fetchAll();
 
         $rSt = $pdo->prepare(
@@ -59,15 +59,7 @@ final class MarketController
         }
         unset($row);
 
-        // Show open markets first, then closed markets, preserving sort_order within each group
-        usort($markets, static function (array $a, array $b): int {
-            $openCmp = ((int) $b['is_open_for_betting']) <=> ((int) $a['is_open_for_betting']);
-            if ($openCmp !== 0) {
-                return $openCmp;
-            }
-            return ((int) $a['sort_order']) <=> ((int) $b['sort_order']);
-        });
-
+        // Keep markets in their fixed opening-time order (closed games stay in place)
         Response::ok($markets);
     }
 
