@@ -1,4 +1,5 @@
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 @JS('document.documentElement.requestFullscreen')
 external void _requestFullscreen();
@@ -33,5 +34,18 @@ void toggleWebFullscreen() {
 void openExternalUrl(String url) {
   try {
     _windowOpen(url.toJS, '_blank'.toJS);
+  } catch (_) {}
+}
+
+@JS('document.createElement')
+external JSObject _createElement(JSString tag);
+
+void downloadCsvFile(String filename, String csvContent) {
+  try {
+    final encoded = Uri.encodeComponent(csvContent);
+    final anchor = _createElement('a'.toJS);
+    anchor.setProperty('href'.toJS, 'data:text/csv;charset=utf-8,$encoded'.toJS);
+    anchor.setProperty('download'.toJS, filename.toJS);
+    anchor.callMethod('click'.toJS);
   } catch (_) {}
 }

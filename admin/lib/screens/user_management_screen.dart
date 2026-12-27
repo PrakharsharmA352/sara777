@@ -85,10 +85,35 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   Future<void> _toggle(int id, String field) async {
     try {
       await AdminApi.instance.patch('/admin/users/$id/toggle', {'field': field});
+      _toast(field == 'can_bet' ? 'Betting status updated' : 'User active status updated');
       await _load();
     } catch (e) {
       _toast('$e');
     }
+  }
+
+  void _exportCsv() {
+    if (_users.isEmpty) {
+      _toast('No users to export');
+      return;
+    }
+    String esc(Object? v) => '"${('${v ?? ''}').replaceAll('"', '""')}"';
+    final buf = StringBuffer('ID,Name,Mobile,Email,Balance,Can Bet,Active,Created At\n');
+    for (final u in _users) {
+      buf.writeln([
+        esc(u['id']),
+        esc(u['name']),
+        esc(u['mobile']),
+        esc(u['email']),
+        esc(u['wallet_balance']),
+        esc((u['can_bet'] == 1 || u['can_bet'] == true) ? 'Yes' : 'No'),
+        esc((u['is_active'] == 1 || u['is_active'] == true) ? 'Yes' : 'No'),
+        esc(u['created_at']),
+      ].join(','));
+    }
+    final date = DateTime.now().toIso8601String().split('T').first;
+    downloadCsvFile('sara777_users_${_filter}_$date.csv', buf.toString());
+    _toast('Exported ${_users.length} users to CSV');
   }
 
   Future<void> _openAdjustDialog(Map<String, dynamic> user) async {
@@ -172,6 +197,18 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                ElevatedButton.icon(
+                  onPressed: _exportCsv,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                  icon: const Icon(Icons.download_rounded, size: 16),
+                  label: const Text('Download Excel', style: TextStyle(fontSize: 12)),
+                ),
+                const SizedBox(width: 8),
                 IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded, size: 20)),
                 const Text('Dashboard / User Management', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
               ],

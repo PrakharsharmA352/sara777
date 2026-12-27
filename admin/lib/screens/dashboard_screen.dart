@@ -27,6 +27,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _activeMenu = 'Dashboard';
   String _userFilter = 'all';
   int? _selectedUserId;
+  String? _moduleDate;
+  String? _moduleStatus;
+  String? _moduleMode;
   bool _sidebarCollapsed = false;
 
   bool _loading = true;
@@ -94,6 +97,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   setState(() {
                     _activeMenu = title;
                     _selectedUserId = null;
+                    _moduleDate = null;
+                    _moduleStatus = null;
+                    _moduleMode = null;
                     if (title == 'User Management') _userFilter = 'all';
                   });
                   Navigator.of(context).pop();
@@ -110,6 +116,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 setState(() {
                   _activeMenu = title;
                   _selectedUserId = null;
+                  _moduleDate = null;
+                  _moduleStatus = null;
+                  _moduleMode = null;
                   if (title == 'User Management') _userFilter = 'all';
                 });
                 if (title == 'Dashboard') _loadDashboard();
@@ -213,10 +222,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return const WinningPredictionScreen();
       default:
         return GenericModuleScreen(
-          key: ValueKey(_activeMenu),
+          key: ValueKey('$_activeMenu|${_moduleDate ?? ''}|${_moduleStatus ?? ''}|${_moduleMode ?? ''}'),
           title: _activeMenu,
           category: 'Dashboards',
           onOpenUser: _openUserDetail,
+          initialDate: _moduleDate,
+          initialStatus: _moduleStatus,
+          initialMode: _moduleMode,
         );
     }
   }
@@ -414,9 +426,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         FinancialSummaryAndHistoryCard(
           summary: _financialSummary,
           recentDeposits: _recentDeposits,
-          onNavigate: (title) => setState(() {
+          selectedDate: _dateFilter,
+          onNavigate: (title, {date, status, mode}) => setState(() {
             _activeMenu = title;
             _selectedUserId = null;
+            _moduleDate = date;
+            _moduleStatus = status;
+            _moduleMode = mode;
           }),
           onUserTap: _openUserDetail,
         ),

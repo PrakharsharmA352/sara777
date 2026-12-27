@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
+import '../utils/web_actions.dart';
 import '../widgets/dashboard_cards.dart';
 
 /// Dynamic module screen handling Wallet Requests, Bid Reports, Bid Revert,
@@ -10,12 +11,18 @@ class GenericModuleScreen extends StatefulWidget {
   final String title;
   final String category;
   final void Function(int userId)? onOpenUser;
+  final String? initialDate;
+  final String? initialStatus;
+  final String? initialMode;
 
   const GenericModuleScreen({
     super.key,
     required this.title,
     required this.category,
     this.onOpenUser,
+    this.initialDate,
+    this.initialStatus,
+    this.initialMode,
   });
 
   @override
@@ -28,11 +35,18 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
   List<Map<String, dynamic>> _rows = [];
   Map<String, dynamic> _settings = {};
 
+  // Shared filters for Bid / Winning / Wallet screens
+  String _statusFilter = 'all';
+  String _modeFilter = 'all';
+  int _marketFilterId = 0;
+  String _gameTypeFilter = 'all';
+  String _sessionFilter = 'all';
+
   // For Send Notification
   final _notifTitleCtrl = TextEditingController();
   final _notifBodyCtrl = TextEditingController();
 
-  // For Bid Revert
+  // For Bid Revert & Market dropdowns
   List<Map<String, dynamic>> _markets = [];
   int _revertMarketId = 0;
   String _revertSession = 'open';
@@ -40,6 +54,15 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialDate != null && widget.initialDate!.isNotEmpty) {
+      _dateCtrl.text = widget.initialDate!;
+    }
+    if (widget.initialStatus != null && widget.initialStatus!.isNotEmpty) {
+      _statusFilter = widget.initialStatus!;
+    }
+    if (widget.initialMode != null && widget.initialMode!.isNotEmpty) {
+      _modeFilter = widget.initialMode!;
+    }
     _load();
   }
 
@@ -69,11 +92,19 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
       final api = AdminApi.instance;
       switch (_kind) {
         case 'deposit':
-          final d = await api.get('/admin/wallet-requests', query: {'type': 'deposit'});
+          final q = <String, String>{'type': 'deposit'};
+          if (_statusFilter != 'all') q['status'] = _statusFilter;
+          if (_modeFilter != 'all') q['mode'] = _modeFilter;
+          if (widget.initialDate != null && widget.initialDate!.isNotEmpty) {
+            q['date'] = _dateCtrl.text.trim();
+          }
+          final d = await api.get('/admin/wallet-requests', query: q);
           _rows = ((d as List?) ?? []).cast<Map<String, dynamic>>();
           break;
         case 'withdraw':
-          final w = await api.get('/admin/wallet-requests', query: {'type': 'withdraw'});
+          final q = <String, String>{'type': 'withdraw'};
+          if (_statusFilter != 'all') q['status'] = _statusFilter;
+          final w = await api.get('/admin/wallet-requests', query: q);
           _rows = ((w as List?) ?? []).cast<Map<String, dynamic>>();
           break;
         case 'markets':
@@ -100,10 +131,17 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
           }
           break;
         default:
+          if (_markets.isEmpty) {
+            final m = await api.get('/admin/markets');
+            if (m is List) _markets = m.cast<Map<String, dynamic>>();
+          }
           final query = <String, String>{'date': _dateCtrl.text.trim()};
           if (widget.title.toLowerCase().contains('winning')) {
             query['status'] = 'won';
           }
+          if (_marketFilterId > 0) query['market_id'] = '$_marketFilterId';
+          if (_gameTypeFilter != 'all') query['mode_key'] = _gameTypeFilter;
+          if (_sessionFilter != 'all') query['session'] = _sessionFilter;
           final b = await api.get('/admin/reports/bids', query: query);
           _rows = ((b as List?) ?? []).cast<Map<String, dynamic>>();
       }
@@ -120,6 +158,29 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
   }
 
   Future<void> _processWallet(int id, String action) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(action == 'approve' ? 'Confirm Approve' : 'Confirm Reject'),
+        content: Text(
+          action == 'approve'
+              ? 'Approve wallet request #$id?'
+              : 'Reject wallet request #$id? (Withdraw requests will refund the user automatically.)',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: action == 'approve' ? AppColors.success : AppColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            child: Text(action == 'approve' ? 'Approve' : 'Reject'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
     try {
       await AdminApi.instance.post('/admin/wallet-requests/$id/process', {'action': action});
       _toast('Request ${action}ed');
@@ -450,27 +511,149 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (_kind == 'bids')
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.end,
                   children: [
                     SizedBox(
-                      width: 160,
+                      width: 165,
                       child: TextField(
                         controller: _dateCtrl,
                         style: const TextStyle(fontSize: 13),
                         decoration: InputDecoration(
                           isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          labelText: 'Date',
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.calendar_today_outlined, size: 15),
+                            onPressed: () async {
+                              final initial = DateTime.tryParse(_dateCtrl.text.trim()) ?? DateTime.now();
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: initial,
+                                firstDate: DateTime(2024),
+                                lastDate: DateTime.now().add(const Duration(days: 1)),
+                              );
+                              if (picked != null) {
+                                setState(() => _dateCtrl.text = picked.toIso8601String().split('T').first);
+                              }
+                            },
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      onPressed: _load,
-                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                      child: const Text('Filter'),
+                    SizedBox(
+                      width: 185,
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _marketFilterId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: 'Game Name',
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                        ),
+                        items: [
+                          const DropdownMenuItem(value: 0, child: Text('ALL Games', style: TextStyle(fontSize: 12.5))),
+                          ..._markets.map((m) => DropdownMenuItem(
+                                value: int.tryParse('${m['id']}') ?? 0,
+                                child: Text('${m['name']}', style: const TextStyle(fontSize: 12.5)),
+                              )),
+                        ],
+                        onChanged: (v) => setState(() => _marketFilterId = v ?? 0),
+                      ),
                     ),
+                    SizedBox(
+                      width: 165,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _gameTypeFilter,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: 'Game Type',
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'all', child: Text('All Types', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'single_digits', child: Text('Single Digit', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'single_pana', child: Text('Single Pana', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'double_pana', child: Text('Double Pana', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'triple_pana', child: Text('Triple Pana', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'jodi', child: Text('Jodi Digit', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'half_sangam', child: Text('Half Sangam', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'full_sangam', child: Text('Full Sangam', style: TextStyle(fontSize: 12.5))),
+                        ],
+                        onChanged: (v) => setState(() => _gameTypeFilter = v ?? 'all'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 120,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _sessionFilter,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: 'Session',
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'all', child: Text('All', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'open', child: Text('Open', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'close', child: Text('Close', style: TextStyle(fontSize: 12.5))),
+                          DropdownMenuItem(value: 'full', child: Text('Full', style: TextStyle(fontSize: 12.5))),
+                        ],
+                        onChanged: (v) => setState(() => _sessionFilter = v ?? 'all'),
+                      ),
+                    ),
+                    SizedBox(
+                      height: 38,
+                      child: ElevatedButton(
+                        onPressed: _load,
+                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                        child: const Text('Submit'),
+                      ),
+                    ),
+                  ],
+                )
+              else if (_kind == 'deposit' || _kind == 'withdraw')
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('${widget.title} (${_rows.length})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    for (final s in ['all', 'pending', 'approved', 'rejected'])
+                      ChoiceChip(
+                        label: Text(
+                          s.toUpperCase(),
+                          style: TextStyle(fontSize: 11, color: _statusFilter == s ? Colors.white : AppColors.textDark),
+                        ),
+                        selected: _statusFilter == s,
+                        selectedColor: AppColors.primary,
+                        onSelected: (_) {
+                          setState(() => _statusFilter = s);
+                          _load();
+                        },
+                      ),
+                    if (_kind == 'deposit') ...[
+                      const SizedBox(width: 4),
+                      for (final m in [('all', 'All Mode'), ('auto', 'UPI Auto'), ('manual', 'Manual')])
+                        ChoiceChip(
+                          label: Text(
+                            m.$2,
+                            style: TextStyle(fontSize: 11, color: _modeFilter == m.$1 ? Colors.white : AppColors.textDark),
+                          ),
+                          selected: _modeFilter == m.$1,
+                          selectedColor: AppColors.success,
+                          onSelected: (_) {
+                            setState(() => _modeFilter = m.$1);
+                            _load();
+                          },
+                        ),
+                    ],
                   ],
                 )
               else
@@ -541,7 +724,20 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
                   ),
                 ),
               )),
-              _td('${r['mobile'] ?? ''}'),
+              _tdWidget(Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('${r['mobile'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                  const SizedBox(width: 5),
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: InkWell(
+                      onTap: () => openExternalUrl('https://api.whatsapp.com/send?phone=91${r['mobile'] ?? ''}'),
+                      child: const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                    ),
+                  ),
+                ],
+              )),
               _td('${r['method'] ?? ''}'),
               _td('₹${r['amount'] ?? 0}'),
               _td('${r['txn_ref'] ?? r['payout_detail'] ?? '-'}'),

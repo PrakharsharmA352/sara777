@@ -250,8 +250,9 @@ class _GameReportFilterCardState extends State<GameReportFilterCard> {
 class FinancialSummaryAndHistoryCard extends StatelessWidget {
   final Map<String, dynamic> summary;
   final List<Map<String, dynamic>> recentDeposits;
-  final void Function(String menuTitle) onNavigate;
+  final void Function(String menuTitle, {String? date, String? status, String? mode}) onNavigate;
   final void Function(int userId)? onUserTap;
+  final String selectedDate;
 
   const FinancialSummaryAndHistoryCard({
     super.key,
@@ -259,6 +260,7 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
     required this.recentDeposits,
     required this.onNavigate,
     this.onUserTap,
+    this.selectedDate = '',
   });
 
   @override
@@ -405,15 +407,16 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
   }
 
   Widget _buildLeftSummaryColumn() {
+    final d = selectedDate.isNotEmpty ? selectedDate : null;
     return Container(
       decoration: BoxDecoration(border: Border.all(color: AppColors.tableBorder, width: 1)),
       child: Column(
         children: [
           _summaryRow('Total Bid Amount', '${summary['total_bid_amount'] ?? 0} ₹',
-              onView: () => onNavigate('User Bid History')),
+              onView: () => onNavigate('User Bid History', date: d)),
           const Divider(height: 1, color: AppColors.tableBorder),
           _summaryRow('Total Winning Amount', '${summary['total_winning_amount'] ?? 0} ₹',
-              onView: () => onNavigate('Winning Report')),
+              onView: () => onNavigate('Winning Report', date: d)),
           const Divider(height: 1, color: AppColors.tableBorder),
           Container(
             color: AppColors.profitGreen,
@@ -439,18 +442,19 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
   }
 
   Widget _buildRightSummaryColumn() {
+    final d = selectedDate.isNotEmpty ? selectedDate : null;
     return Container(
       decoration: BoxDecoration(border: Border.all(color: AppColors.tableBorder, width: 1)),
       child: Column(
         children: [
           _summaryRow('Withdraw Request', '${summary['withdraw_request_pending'] ?? 0} ₹',
-              onView: () => onNavigate('Withdraw Request')),
+              onView: () => onNavigate('Withdraw Request', status: 'pending')),
           const Divider(height: 1, color: AppColors.tableBorder),
           _summaryRow('Total Deposit ( UPI )', '${summary['total_deposit_upi'] ?? 0} ₹',
-              onView: () => onNavigate('Auto Deposit History')),
+              onView: () => onNavigate('Auto Deposit History', date: d, mode: 'auto')),
           const Divider(height: 1, color: AppColors.tableBorder),
           _summaryRow('Add Funds ( Manually )', '${summary['add_funds_manual'] ?? 0} ₹',
-              onView: () => onNavigate('Fund Request')),
+              onView: () => onNavigate('Fund Request', date: d, mode: 'manual')),
         ],
       ),
     );
