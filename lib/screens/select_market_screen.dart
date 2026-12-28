@@ -26,40 +26,32 @@ class _SelectMarketScreenState extends State<SelectMarketScreen> {
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.white,
-        statusBarIconBrightness: Brightness.dark,
-        statusBarBrightness: Brightness.light,
+        statusBarColor: AppColors.primary,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
         systemNavigationBarColor: Colors.white,
         systemNavigationBarIconBrightness: Brightness.dark,
       ),
       child: Scaffold(
         backgroundColor: Colors.white,
+        appBar: AppBar(
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
+          titleSpacing: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+            onPressed: Get.back,
+          ),
+          title: Text(
+            'select_market'.tr,
+            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w500),
+          ),
+        ),
         body: SafeArea(
+          top: false,
           child: Column(
             children: [
-              SizedBox(
-                height: 46,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: IconButton(
-                        icon: const Icon(Icons.arrow_back_rounded, color: Colors.black87, size: 22),
-                        onPressed: Get.back,
-                      ),
-                    ),
-                    Text(
-                      'select_market'.tr,
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.black87,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              const SizedBox(height: 8),
               Expanded(
                 child: Obx(() {
                   final markets = session.markets;

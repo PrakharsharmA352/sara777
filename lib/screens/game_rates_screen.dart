@@ -4,7 +4,6 @@ import 'package:get/get.dart';
 
 import '../app/theme.dart';
 import '../controllers/app_session.dart';
-import 'widgets.dart';
 
 /// "Game Rates" screen backed by GET /api/v1/rates.
 class GameRatesScreen extends StatefulWidget {
@@ -39,54 +38,52 @@ class _GameRatesScreenState extends State<GameRatesScreen> {
         systemNavigationBarIconBrightness: Brightness.dark,
       ),
       child: Scaffold(
-        backgroundColor: const Color(0xFFF6F6F6),
-        body: Column(
-          children: [
-            CurvedHeader(title: 'game_rates'.tr, leftPadding: 56),
-            Expanded(
-              child: SafeArea(
-                top: false,
-                child: RefreshIndicator(
-                  color: AppColors.primary,
-                  onRefresh: session.fetchRates,
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(6, 4, 6, 16),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(12, 18, 12, 22),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border.all(color: const Color(0xFFE0E0E0)),
-                      ),
-                      child: Obx(() {
-                        final rows = session.rates.map((r) {
-                          final key = '${r['mode_key'] ?? ''}';
-                          final label = key.tr != key ? key.tr : '${r['title'] ?? key}';
-                          final rateText =
-                              '${_fmtNum(r['base_amount'])}-${_fmtNum(r['payout_amount'])}';
-                          return (label, rateText);
-                        }).toList();
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
+          titleSpacing: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+            onPressed: Get.back,
+          ),
+          title: Text(
+            'game_rates'.tr,
+            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w500),
+          ),
+        ),
+        body: SafeArea(
+          top: false,
+          child: RefreshIndicator(
+            color: AppColors.primary,
+            onRefresh: session.fetchRates,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(10, 14, 10, 24),
+              child: Obx(() {
+                final rows = session.rates.map((r) {
+                  final key = '${r['mode_key'] ?? ''}';
+                  final label = key.tr != key ? key.tr : '${r['title'] ?? key}';
+                  final rateText =
+                      '${_fmtNum(r['base_amount'])}-${_fmtNum(r['payout_amount'])}';
+                  return (label, rateText);
+                }).toList();
 
-                        if (rows.isEmpty) {
-                          return const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 40),
-                            child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
-                          );
-                        }
+                if (rows.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 60),
+                    child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+                  );
+                }
 
-                        return _RatesSection(
-                          lead: 'game'.tr,
-                          accent: 'rates'.tr,
-                          rows: rows,
-                        );
-                      }),
-                    ),
-                  ),
-                ),
-              ),
+                return _RatesSection(
+                  lead: 'game'.tr,
+                  accent: 'rates'.tr,
+                  rows: rows,
+                );
+              }),
             ),
-          ],
+          ),
         ),
       ),
     );

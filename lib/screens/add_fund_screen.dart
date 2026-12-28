@@ -152,7 +152,7 @@ class _AddFundScreenState extends State<AddFundScreen> {
                     children: [
                       for (final q in _quick)
                         Material(
-                          color: const Color(0xFF0D0D0D),
+                          color: AppColors.primary,
                           elevation: 3,
                           borderRadius: BorderRadius.circular(30),
                           child: InkWell(

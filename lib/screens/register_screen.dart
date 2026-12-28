@@ -18,7 +18,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _mobileCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
-  final _refCtrl = TextEditingController();
   bool _loading = false;
 
   @override
@@ -35,7 +34,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _mobileCtrl.dispose();
     _nameCtrl.dispose();
     _passCtrl.dispose();
-    _refCtrl.dispose();
     super.dispose();
   }
 
@@ -55,7 +53,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
         'mobile': mobile,
         'name': name,
         'password': pass,
-        if (_refCtrl.text.trim().isNotEmpty) 'referral_code': _refCtrl.text.trim(),
       });
       await session.saveAuth(
         data['token'] as String,
@@ -78,7 +75,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
           FilledField(hint: 'mobile_number'.tr, controller: _mobileCtrl, keyboard: TextInputType.phone),
           FilledField(hint: 'username'.tr, controller: _nameCtrl),
           FilledField(hint: 'password'.tr, controller: _passCtrl, password: true),
-          FilledField(hint: 'referral_optional'.tr, controller: _refCtrl),
           const SizedBox(height: 16),
           OrangeButton(
             label: 'register'.tr,

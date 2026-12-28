@@ -170,7 +170,7 @@ class AppSession extends GetxController {
       (_mainCfg['marquee_text'] as String?) ?? 'welcome_banner'.tr;
   String get withdrawMarquee =>
       (_mainCfg['withdraw_marquee'] as String?) ?? 'withdraw_marquee'.tr;
-  int get minDeposit => (_mainCfg['min_deposit'] as num?)?.toInt() ?? 1;
+  int get minDeposit => (_mainCfg['min_deposit'] as num?)?.toInt() ?? 100;
   int get bonusMinDeposit => (_mainCfg['bonus_min_deposit'] as num?)?.toInt() ?? 2000;
   int get bonusPercent => (_mainCfg['bonus_percent'] as num?)?.toInt() ?? 5;
   int get minWithdraw => (_mainCfg['min_withdraw'] as num?)?.toInt() ?? 1000;

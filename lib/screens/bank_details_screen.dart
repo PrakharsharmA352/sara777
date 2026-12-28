@@ -145,7 +145,7 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
               child: ElevatedButton(
                 onPressed: _submitting ? null : _submit,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0D0D0D),
+                  backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
                   elevation: 4,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),

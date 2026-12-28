@@ -82,7 +82,7 @@ final class WalletController
         $method = $req->str('method', 'upi_auto');
         $txnRef = $req->str('txn_ref') ?: null;
 
-        $minDeposit = $this->settingInt('min_deposit', 1);
+        $minDeposit = $this->settingInt('min_deposit', 100);
         if (!is_finite($amount) || $amount < $minDeposit) {
             Response::error("Minimum deposit is ₹$minDeposit", 422);
         }

@@ -23,57 +23,90 @@ class HomeScreen extends GetView<HomeController> {
     (FontAwesomeIcons.comments, 'support'),
   ];
 
+  Future<void> _confirmExit(BuildContext context) async {
+    final shouldExit = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Exit App', style: TextStyle(fontWeight: FontWeight.w700)),
+        content: const Text('Are you sure you want to exit?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('No'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Yes'),
+          ),
+        ],
+      ),
+    );
+    if (shouldExit == true) {
+      SystemNavigator.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: AppColors.primary,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.white,
-        systemNavigationBarIconBrightness: Brightness.dark,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmExit(context);
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: AppColors.primary,
+          statusBarIconBrightness: Brightness.light,
+          statusBarBrightness: Brightness.dark,
+          systemNavigationBarColor: Colors.white,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+        child: Obx(() {
+          final index = controller.tabIndex.value;
+          return Scaffold(
+            key: controller.scaffoldKey,
+            backgroundColor: (index == 0 || index == 1 || index == 4) ? const Color(0xFFEEEEEE) : AppColors.bg,
+            drawer: const _AppDrawer(),
+            appBar: (index == 0 || index == 1 || index == 4)
+                ? null
+                : PreferredSize(
+                    preferredSize: Size.fromHeight(topInset + 48),
+                    child: Column(children: [
+                      Container(height: topInset, color: AppColors.primary),
+                      _HomeHeader(
+                        onMenu: controller.openDrawer,
+                        onBell: () => Get.toNamed(Routes.notifications),
+                      ),
+                    ]),
+                  ),
+            body: SafeArea(
+              top: false,
+              bottom: false,
+              child: _buildBody(index),
+            ),
+            bottomNavigationBar: _BottomBar(
+              tabs: _tabs,
+              selected: index,
+              onTap: (i) {
+                if (i == 3) {
+                  Get.toNamed(Routes.funds);
+                } else if (i == 4) {
+                  controller.changeTab(4);
+                  SupportHelper.openSupportMessage();
+                } else {
+                  controller.changeTab(i);
+                }
+              },
+            ),
+          );
+        }),
       ),
-      child: Obx(() {
-        final index = controller.tabIndex.value;
-        return Scaffold(
-          key: controller.scaffoldKey,
-          backgroundColor: (index == 0 || index == 1 || index == 4) ? const Color(0xFFEEEEEE) : AppColors.bg,
-          drawer: const _AppDrawer(),
-          appBar: (index == 0 || index == 1 || index == 4)
-              ? null
-              : PreferredSize(
-                  preferredSize: Size.fromHeight(topInset + 52),
-                  child: Column(children: [
-                    Container(height: topInset, color: AppColors.primary),
-                    _HomeHeader(
-                      onMenu: controller.openDrawer,
-                      onBell: () => Get.toNamed(Routes.notifications),
-                    ),
-                  ]),
-                ),
-          body: SafeArea(
-            top: false,
-            bottom: false,
-            child: _buildBody(index),
-          ),
-          bottomNavigationBar: _BottomBar(
-            tabs: _tabs,
-            selected: index,
-            onTap: (i) {
-              if (i == 3) {
-                Get.toNamed(Routes.funds);
-              } else if (i == 4) {
-                controller.changeTab(4);
-                SupportHelper.openSupportMessage();
-              } else {
-                controller.changeTab(i);
-              }
-            },
-          ),
-        );
-      }),
     );
   }
 
@@ -245,7 +278,7 @@ class _HomeHeader extends StatelessWidget {
     final session = Get.find<AppSession>();
 
     return Container(
-      height: 52,
+      height: 48,
       color: AppColors.bg,
       padding: const EdgeInsets.only(left: 6, right: 10),
       child: Row(children: [
@@ -426,12 +459,17 @@ class _AppDrawer extends StatelessWidget {
       },
       ),
       (
-      Icons.lock_reset_rounded,
+      Icons.lock_rounded,
       'change_password'.tr,
           () {
         Get.back();
         Get.toNamed(Routes.changePassword);
       },
+      ),
+      (
+      Icons.power_settings_new_rounded,
+      'logout'.tr,
+          () => session.logout(),
       ),
     ];
 
@@ -530,67 +568,32 @@ class _AppDrawer extends StatelessWidget {
 
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
               children: [
                 for (var i = 0; i < items.length; i++)
                   ListTile(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    leading: CircleAvatar(
+                      radius: 17,
+                      backgroundColor: AppColors.primary,
+                      child: Icon(
+                        items[i].$1,
+                        color: Colors.white,
+                        size: 19,
+                      ),
                     ),
-                    selected: i == 0,
-                    selectedTileColor: AppColors.primarySoft,
-                    selectedColor: AppColors.primaryDeep,
-
-                    leading: Icon(
-                      items[i].$1,
-                      color: i == 0
-                          ? AppColors.primary
-                          : AppColors.textMuted,
-                    ),
-
                     title: Text(
                       items[i].$2,
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
-                        fontSize: 15,
+                        fontSize: 14.5,
+                        color: AppColors.text,
                       ),
                     ),
-
                     onTap: items[i].$3,
                   ),
               ],
-            ),
-          ),
-
-          const Divider(
-            height: 1,
-            color: AppColors.border,
-          ),
-
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-
-                leading: const Icon(
-                  Icons.logout_rounded,
-                  color: AppColors.danger,
-                ),
-
-                title: Text(
-                  'logout'.tr,
-                  style: const TextStyle(
-                    color: AppColors.danger,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-
-                onTap: () => session.logout(),
-              ),
             ),
           ),
         ],

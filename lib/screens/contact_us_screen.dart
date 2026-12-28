@@ -8,20 +8,13 @@ import '../app/support_helper.dart';
 import '../app/theme.dart';
 import '../controllers/app_session.dart';
 
-/// "Contact Us" screen backed by dynamic app_settings.
+/// "Contact Us" screen matching the exact yellow card layout.
 class ContactUsScreen extends StatelessWidget {
   const ContactUsScreen({super.key});
 
   Future<void> _call(String number) async {
     final clean = number.replaceAll(RegExp(r'\D'), '');
     final uri = Uri.parse('tel:+91$clean');
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {}
-  }
-
-  Future<void> _email(String email) async {
-    final uri = Uri.parse('mailto:$email');
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {}
@@ -57,51 +50,78 @@ class ContactUsScreen extends StatelessWidget {
         body: SafeArea(
           top: false,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 22, 18, 24),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
             child: Obx(() {
               final wa = session.whatsappSupport;
               final call = session.callNumber;
-              final mail = session.supportEmail;
 
               return Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
                 decoration: BoxDecoration(
-                  gradient: AppColors.gradient,
+                  color: AppColors.primary,
                   borderRadius: BorderRadius.circular(18),
                   boxShadow: const [BoxShadow(color: Color(0x26000000), blurRadius: 8, offset: Offset(0, 3))],
                 ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'support_title'.tr,
-                      style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700),
+                      'contact_us'.tr,
+                      style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
                     ),
-                    const SizedBox(height: 16),
-                    _ContactTile(
-                      title: 'whatsapp_1'.tr,
-                      value: '+91 $wa',
-                      icon: const FaIcon(FontAwesomeIcons.whatsapp, color: Colors.white, size: 22),
-                      onTap: () => SupportHelper.openSupportMessage(customPhone: wa),
-                    ),
-                    _ContactTile(
-                      title: 'call_label'.tr,
-                      value: '+91 $call',
-                      icon: const Icon(Icons.call_rounded, color: Colors.white, size: 22),
+                    const SizedBox(height: 20),
+                    InkWell(
                       onTap: () => _call(call),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              flex: 3,
+                              child: Text('Mobile No.',
+                                  style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
+                            ),
+                            Expanded(
+                              flex: 4,
+                              child: Text(call,
+                                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+                            ),
+                            const Icon(Icons.smartphone_rounded, color: Colors.black, size: 24),
+                          ],
+                        ),
+                      ),
                     ),
-                    _ContactTile(
-                      title: 'email_address'.tr,
-                      value: mail,
-                      icon: const Icon(Icons.email_outlined, color: Colors.white, size: 22),
-                      onTap: () => _email(mail),
-                    ),
-                    _ContactTile(
-                      title: 'send_sms'.tr,
-                      value: '+91 $wa',
-                      icon: const Icon(Icons.sms_outlined, color: Colors.white, size: 22),
-                      onTap: () => SupportHelper.openSupportMessage(preferSms: true, customPhone: wa),
+                    const SizedBox(height: 6),
+                    InkWell(
+                      onTap: () => SupportHelper.openSupportMessage(customPhone: wa),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              flex: 3,
+                              child: Text('WhatsApp',
+                                  style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
+                            ),
+                            Expanded(
+                              flex: 4,
+                              child: Text(wa,
+                                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+                            ),
+                            Container(
+                              width: 28,
+                              height: 28,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF25D366),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Center(
+                                child: FaIcon(FontAwesomeIcons.whatsapp, color: Colors.white, size: 17),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -109,40 +129,6 @@ class ContactUsScreen extends StatelessWidget {
             }),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _ContactTile extends StatelessWidget {
-  final String title;
-  final String value;
-  final Widget icon;
-  final VoidCallback onTap;
-
-  const _ContactTile({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white12,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        onTap: onTap,
-        title: Text(title, style: const TextStyle(color: Colors.white70, fontSize: 13)),
-        subtitle: Text(
-          value,
-          style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w700),
-        ),
-        trailing: icon,
       ),
     );
   }

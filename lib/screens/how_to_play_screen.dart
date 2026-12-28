@@ -82,7 +82,7 @@ class HowToPlayScreen extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: () => _openYoutube(session.youtubeUrl),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0D0D0D),
+                        backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
                         elevation: 3,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),

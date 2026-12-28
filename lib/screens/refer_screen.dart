@@ -11,16 +11,17 @@ import '../controllers/app_session.dart';
 class ReferScreen extends StatelessWidget {
   const ReferScreen({super.key});
 
+  static const String _shareUrl = 'https://sara24x7mtk.online/';
+
   Future<void> _shareOnWhatsApp(String code) async {
-    final text = Uri.encodeComponent(
-      'Play your favourite games on Sara777! Use my referral code $code.',
-    );
+    final msg = 'Play your favourite games on Sara777! Download now: $_shareUrl';
+    final text = Uri.encodeComponent(msg);
     final uri = Uri.parse('whatsapp://send?text=$text');
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
-      await Clipboard.setData(ClipboardData(text: code));
-      Get.snackbar('share_friends'.tr, 'code_copied'.tr, snackPosition: SnackPosition.BOTTOM);
+      await Clipboard.setData(const ClipboardData(text: _shareUrl));
+      Get.snackbar('share_friends'.tr, 'Link copied: $_shareUrl', snackPosition: SnackPosition.BOTTOM);
     }
   }
 
@@ -99,20 +100,22 @@ class ReferScreen extends StatelessWidget {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            code,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.5,
-                              color: AppColors.primaryDeep,
+                          Expanded(
+                            child: Text(
+                              _shareUrl,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryDeep,
+                              ),
                             ),
                           ),
                           IconButton(
                             icon: const Icon(Icons.copy_rounded, color: AppColors.primaryDeep),
                             onPressed: () {
-                              Clipboard.setData(ClipboardData(text: code));
-                              Get.snackbar('share_friends'.tr, 'code_copied'.tr,
+                              Clipboard.setData(const ClipboardData(text: _shareUrl));
+                              Get.snackbar('share_friends'.tr, 'Link copied: $_shareUrl',
                                   snackPosition: SnackPosition.BOTTOM);
                             },
                           ),
