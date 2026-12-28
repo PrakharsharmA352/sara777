@@ -4,6 +4,7 @@ import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/web_actions.dart';
 import '../widgets/dashboard_cards.dart';
+import '../widgets/whatsapp_icon.dart';
 
 /// Full user profile, bank/UPI details, actions, and all 7 history tables (matches userviews.php).
 class UserDetailScreen extends StatefulWidget {
@@ -295,7 +296,7 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                             const SizedBox(width: 8),
                             InkWell(
                               onTap: () => openExternalUrl('https://wa.me/91$mobile'),
-                              child: const Icon(Icons.chat_rounded, size: 17, color: AppColors.whatsappGreen),
+                              child: const WhatsAppIcon(size: 17),
                             ),
                           ],
                         ),

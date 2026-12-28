@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../utils/web_actions.dart';
 import 'dashboard_cards.dart';
+import 'whatsapp_icon.dart';
 
 class SingleAnkFilterCard extends StatefulWidget {
   final List<Map<String, dynamic>> markets;
@@ -374,7 +375,7 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
                                 cursor: SystemMouseCursors.click,
                                 child: InkWell(
                                   onTap: () => openExternalUrl('https://api.whatsapp.com/send?phone=91$mobile'),
-                                  child: const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                                  child: const WhatsAppIcon(size: 16),
                                 ),
                               ),
                             ],

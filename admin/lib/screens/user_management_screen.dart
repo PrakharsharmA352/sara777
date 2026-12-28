@@ -4,6 +4,7 @@ import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/web_actions.dart';
 import '../widgets/dashboard_cards.dart';
+import '../widgets/whatsapp_icon.dart';
 
 class UserManagementScreen extends StatefulWidget {
   final String initialFilter;
@@ -351,7 +352,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                     cursor: SystemMouseCursors.click,
                                     child: InkWell(
                                       onTap: () => openExternalUrl('https://api.whatsapp.com/send?phone=91$mobile'),
-                                      child: const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                                      child: const WhatsAppIcon(size: 16),
                                     ),
                                   ),
                                 ],

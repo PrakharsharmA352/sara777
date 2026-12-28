@@ -96,7 +96,11 @@ final class AdminController
              ORDER BY w.id DESC LIMIT 20'
         )->fetchAll();
 
-        $markets = $pdo->query('SELECT id, name, open_time, close_time, is_active FROM markets ORDER BY sort_order ASC, id ASC')->fetchAll();
+        $markets = $pdo->query('SELECT id, name, open_time, close_time, is_active FROM markets ORDER BY open_time ASC, sort_order ASC, id ASC')->fetchAll();
+        $markets = array_values(array_filter(
+            $markets,
+            static fn(array $m): bool => MarketScheduleHelper::isAllowedMarket((string) ($m['name'] ?? ''))
+        ));
 
         Response::ok([
             'kpis' => $kpis,
@@ -508,7 +512,11 @@ final class AdminController
         $yesterday = $now->modify('-1 day')->format('Y-m-d');
 
         $pdo = Database::pdo();
-        $rows = $pdo->query('SELECT * FROM markets ORDER BY sort_order ASC, id ASC')->fetchAll();
+        $rows = $pdo->query('SELECT * FROM markets ORDER BY open_time ASC, sort_order ASC, id ASC')->fetchAll();
+        $rows = array_values(array_filter(
+            $rows,
+            static fn(array $m): bool => MarketScheduleHelper::isAllowedMarket((string) ($m['name'] ?? ''))
+        ));
         $rSt = $pdo->prepare('SELECT market_id, result_date, open_panna, open_digit, close_digit, close_panna FROM market_results WHERE result_date IN (?, ?)');
         $rSt->execute([$today, $yesterday]);
         $resultMap = [];

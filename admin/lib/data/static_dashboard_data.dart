@@ -27,7 +27,6 @@ class KpiCardData {
 class StaticDashboardData {
   static const List<SidebarItemData> sidebarItems = [
     SidebarItemData(title: 'Dashboard', icon: Icons.home_outlined),
-    SidebarItemData(title: 'Live API Sync', icon: Icons.sync_rounded),
     SidebarItemData(title: 'User Management', icon: Icons.person_search_outlined),
     SidebarItemData(title: 'Declare Result', icon: Icons.gps_fixed),
     SidebarItemData(title: 'Winning Prediction', icon: Icons.gps_fixed),
@@ -58,6 +57,7 @@ class StaticDashboardData {
       subItems: [
         'Game Name',
         'Game Rates',
+        'Game Numbers',
       ],
     ),
     SidebarItemData(
@@ -67,6 +67,8 @@ class StaticDashboardData {
         'Main Settings',
         'Contact Settings',
         'How To Play',
+        'Slider Images',
+        'Withdraw Days',
       ],
     ),
     SidebarItemData(
@@ -74,6 +76,18 @@ class StaticDashboardData {
       icon: Icons.notifications_outlined,
       subItems: [
         'Send Notification',
+        'Notice List',
+      ],
+    ),
+    SidebarItemData(
+      title: 'Galidesawar',
+      icon: Icons.description_outlined,
+      subItems: [
+        'Galidesawar Game Name',
+        'Galidesawar Game Rates',
+        'Galidesawar Bid History',
+        'Galidesawar Declare Result',
+        'Galidesawar Winning Report',
       ],
     ),
   ];

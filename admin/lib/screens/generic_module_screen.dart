@@ -4,6 +4,7 @@ import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/web_actions.dart';
 import '../widgets/dashboard_cards.dart';
+import '../widgets/whatsapp_icon.dart';
 
 /// Dynamic module screen handling Wallet Requests, Bid Reports, Bid Revert,
 /// Game Names, Game Rates, Settings, and Notifications against PHP API.
@@ -74,6 +75,8 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
     super.dispose();
   }
 
+  bool _useDateFilter = false;
+
   String get _kind {
     final l = widget.title.toLowerCase();
     if (l.contains('withdraw')) return 'withdraw';
@@ -82,6 +85,7 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
     if (l.contains('game name')) return 'markets';
     if (l.contains('rates')) return 'rates';
     if (l.contains('settings') || l.contains('how to play')) return 'settings';
+    if (l.contains('notice list')) return 'notice_list';
     if (l.contains('notification')) return 'notifications';
     return 'bids';
   }
@@ -95,7 +99,7 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
           final q = <String, String>{'type': 'deposit'};
           if (_statusFilter != 'all') q['status'] = _statusFilter;
           if (_modeFilter != 'all') q['mode'] = _modeFilter;
-          if (widget.initialDate != null && widget.initialDate!.isNotEmpty) {
+          if (_useDateFilter || (widget.initialDate != null && widget.initialDate!.isNotEmpty)) {
             q['date'] = _dateCtrl.text.trim();
           }
           final d = await api.get('/admin/wallet-requests', query: q);
@@ -104,6 +108,9 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
         case 'withdraw':
           final q = <String, String>{'type': 'withdraw'};
           if (_statusFilter != 'all') q['status'] = _statusFilter;
+          if (_useDateFilter || (widget.initialDate != null && widget.initialDate!.isNotEmpty)) {
+            q['date'] = _dateCtrl.text.trim();
+          }
           final w = await api.get('/admin/wallet-requests', query: q);
           _rows = ((w as List?) ?? []).cast<Map<String, dynamic>>();
           break;
@@ -120,6 +127,7 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
           if (s is Map<String, dynamic>) _settings = s;
           break;
         case 'notifications':
+        case 'notice_list':
           final n = await api.get('/notifications');
           _rows = ((n as List?) ?? []).cast<Map<String, dynamic>>();
           break;
@@ -316,7 +324,7 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
           _buildRevertCard()
         else if (_kind == 'settings')
           _buildSettingsCard()
-        else if (_kind == 'notifications')
+        else if (_kind == 'notifications' || _kind == 'notice_list')
           _buildNotificationsView()
         else
           _buildTableCard(),
@@ -328,55 +336,120 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
     return Container(
       decoration: skoteCardDecoration(),
       padding: const EdgeInsets.all(20),
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.end,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 180,
-            child: TextField(
-              controller: _dateCtrl,
-              decoration: const InputDecoration(labelText: 'Result Date (YYYY-MM-DD)', isDense: true),
-            ),
+          const Text('Bid Revert', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          const Text(
+            'Select a date, game, and session to revert declared bids and refund user points.',
+            style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
           ),
-          SizedBox(
-            width: 240,
-            child: DropdownButtonFormField<int>(
-              initialValue: _revertMarketId > 0 ? _revertMarketId : null,
-              isExpanded: true,
-              items: _markets
-                  .map((m) => DropdownMenuItem(value: int.tryParse('${m['id']}'), child: Text('${m['name']}')))
-                  .toList(),
-              onChanged: (v) => setState(() => _revertMarketId = v ?? 0),
-            ),
-          ),
-          SizedBox(
-            width: 130,
-            child: DropdownButtonFormField<String>(
-              initialValue: _revertSession,
-              items: const [
-                DropdownMenuItem(value: 'open', child: Text('Open')),
-                DropdownMenuItem(value: 'close', child: Text('Close')),
-              ],
-              onChanged: (v) => setState(() => _revertSession = v ?? 'open'),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              try {
-                final res = await AdminApi.instance.post('/admin/results/revert', {
-                  'market_id': _revertMarketId,
-                  'result_date': _dateCtrl.text.trim(),
-                  'session': _revertSession,
-                });
-                _toast('Reverted ${res['reverted_count'] ?? 0} bid(s)');
-              } catch (e) {
-                _toast('$e');
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
-            child: const Text('Revert Bids'),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 16,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            children: [
+              SizedBox(
+                width: 185,
+                child: TextField(
+                  controller: _dateCtrl,
+                  readOnly: true,
+                  onTap: () async {
+                    final initial = DateTime.tryParse(_dateCtrl.text.trim()) ?? DateTime.now();
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: initial,
+                      firstDate: DateTime(2024),
+                      lastDate: DateTime.now().add(const Duration(days: 1)),
+                    );
+                    if (picked != null) {
+                      setState(() => _dateCtrl.text = picked.toIso8601String().split('T').first);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Result Date',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                    suffixIcon: const Icon(Icons.calendar_today_outlined, size: 16),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 240,
+                child: DropdownButtonFormField<int>(
+                  initialValue: _revertMarketId > 0 ? _revertMarketId : null,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Game Name',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                  ),
+                  items: _markets
+                      .map((m) => DropdownMenuItem(value: int.tryParse('${m['id']}'), child: Text('${m['name']}')))
+                      .toList(),
+                  onChanged: (v) => setState(() => _revertMarketId = v ?? 0),
+                ),
+              ),
+              SizedBox(
+                width: 140,
+                child: DropdownButtonFormField<String>(
+                  initialValue: _revertSession,
+                  decoration: InputDecoration(
+                    labelText: 'Session',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'open', child: Text('Open')),
+                    DropdownMenuItem(value: 'close', child: Text('Close')),
+                  ],
+                  onChanged: (v) => setState(() => _revertSession = v ?? 'open'),
+                ),
+              ),
+              SizedBox(
+                height: 38,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Confirm Bid Revert'),
+                        content: Text(
+                          'Revert ${_revertSession.toUpperCase()} bids on ${_dateCtrl.text.trim()} and refund users?',
+                        ),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+                          ElevatedButton(
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
+                            child: const Text('Revert Bids'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok != true) return;
+                    try {
+                      final res = await AdminApi.instance.post('/admin/results/revert', {
+                        'market_id': _revertMarketId,
+                        'result_date': _dateCtrl.text.trim(),
+                        'session': _revertSession,
+                      });
+                      _toast('Reverted ${res['reverted_count'] ?? 0} bid(s)');
+                    } catch (e) {
+                      _toast('$e');
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
+                  icon: const Icon(Icons.delete_sweep_outlined, size: 17),
+                  label: const Text('Revert Bids'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -440,56 +513,92 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
   }
 
   Widget _buildNotificationsView() {
+    final isListOnly = _kind == 'notice_list';
     return Column(
       children: [
-        Container(
-          decoration: skoteCardDecoration(),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Send Broadcast Notification', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 12),
-              TextField(controller: _notifTitleCtrl, decoration: const InputDecoration(labelText: 'Title')),
-              const SizedBox(height: 10),
-              TextField(controller: _notifBodyCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Message')),
-              const SizedBox(height: 14),
-              ElevatedButton(
-                onPressed: () async {
-                  try {
-                    await AdminApi.instance.post('/admin/notifications', {
-                      'title': _notifTitleCtrl.text.trim(),
-                      'body': _notifBodyCtrl.text.trim(),
-                    });
-                    _notifTitleCtrl.clear();
-                    _notifBodyCtrl.clear();
-                    _toast('Notification sent');
-                    _load();
-                  } catch (e) {
-                    _toast('$e');
-                  }
-                },
-                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                child: const Text('Send'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Container(
-          decoration: skoteCardDecoration(),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Recent Notifications', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 10),
-              for (final n in _rows)
-                ListTile(
-                  title: Text('${n['title'] ?? ''}'),
-                  subtitle: Text('${n['body'] ?? ''}'),
-                  trailing: Text('${n['created_at'] ?? ''}', style: const TextStyle(fontSize: 12)),
+        if (!isListOnly) ...[
+          Container(
+            decoration: skoteCardDecoration(),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Send Broadcast Notification', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _notifTitleCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Notice Title',
+                    isDense: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                  ),
                 ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _notifBodyCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: 'Notice Message',
+                    isDense: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  onPressed: () async {
+                    try {
+                      await AdminApi.instance.post('/admin/notifications', {
+                        'title': _notifTitleCtrl.text.trim(),
+                        'body': _notifBodyCtrl.text.trim(),
+                      });
+                      _notifTitleCtrl.clear();
+                      _notifBodyCtrl.clear();
+                      _toast('Notification sent');
+                      _load();
+                    } catch (e) {
+                      _toast('$e');
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                  child: const Text('Submit'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        Container(
+          decoration: skoteCardDecoration(),
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Notice List (${_rows.length})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 700),
+                  child: Table(
+                    border: TableBorder.all(color: AppColors.borderLight, width: 1),
+                    children: [
+                      TableRow(
+                        decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
+                        children: [_th('#'), _th('Title'), _th('Message'), _th('Date')],
+                      ),
+                      if (_rows.isEmpty)
+                        TableRow(children: [_td('-'), _td('No notices found'), _td('-'), _td('-')])
+                      else
+                        ..._rows.map((n) => TableRow(children: [
+                              _td('${n['id'] ?? '-'}'),
+                              _td('${n['title'] ?? ''}'),
+                              _td('${n['body'] ?? ''}'),
+                              _td('${n['created_at'] ?? ''}'),
+                            ])),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -625,6 +734,45 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text('${widget.title} (${_rows.length})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    SizedBox(
+                      width: 158,
+                      child: TextField(
+                        controller: _dateCtrl,
+                        readOnly: true,
+                        onTap: () async {
+                          final initial = DateTime.tryParse(_dateCtrl.text.trim()) ?? DateTime.now();
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: initial,
+                            firstDate: DateTime(2024),
+                            lastDate: DateTime.now().add(const Duration(days: 1)),
+                          );
+                          if (picked != null) {
+                            setState(() {
+                              _dateCtrl.text = picked.toIso8601String().split('T').first;
+                              _useDateFilter = true;
+                            });
+                            _load();
+                          }
+                        },
+                        style: const TextStyle(fontSize: 12.5),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: _useDateFilter ? 'Date Filter' : 'All Dates',
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+                          suffixIcon: const Icon(Icons.calendar_today_outlined, size: 15),
+                        ),
+                      ),
+                    ),
+                    if (_useDateFilter)
+                      TextButton(
+                        onPressed: () {
+                          setState(() => _useDateFilter = false);
+                          _load();
+                        },
+                        child: const Text('Clear Date', style: TextStyle(fontSize: 12)),
+                      ),
                     for (final s in ['all', 'pending', 'approved', 'rejected'])
                       ChoiceChip(
                         label: Text(
@@ -659,30 +807,11 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
               else
                 Text('${widget.title} (${_rows.length})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               if (_kind == 'markets')
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ElevatedButton.icon(
-                      onPressed: () async {
-                        try {
-                          final res = await AdminApi.instance.post('/admin/satta-sync/run');
-                          _toast('Synced ${res['markets_synced'] ?? 0} markets, ${res['results_updated'] ?? 0} results');
-                          _load();
-                        } catch (e) {
-                          _toast('$e');
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.success, foregroundColor: Colors.white),
-                      icon: const Icon(Icons.sync_rounded, size: 16),
-                      label: const Text('Sync Live API'),
-                    ),
-                    ElevatedButton(
-                      onPressed: () => _openMarketDialog(),
-                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                      child: const Text('Add Game'),
-                    ),
-                  ],
+                ElevatedButton.icon(
+                  onPressed: () => _openMarketDialog(),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Add Game'),
                 ),
             ],
           ),
@@ -708,7 +837,10 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
             decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
             children: [_th('#'), _th('User'), _th('Mobile'), _th('Method'), _th('Amount'), _th('Detail'), _th('Status'), _th('Action')],
           ),
-          ..._rows.map((r) {
+          if (_rows.isEmpty)
+            TableRow(children: [_td('-'), _td('No records found'), _td('-'), _td('-'), _td('-'), _td('-'), _td('-'), _td('-')])
+          else
+            ..._rows.map((r) {
             final id = int.tryParse('${r['id']}') ?? 0;
             final uid = int.tryParse('${r['user_id'] ?? 0}') ?? 0;
             final pending = r['status'] == 'pending';
@@ -733,7 +865,7 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
                     cursor: SystemMouseCursors.click,
                     child: InkWell(
                       onTap: () => openExternalUrl('https://api.whatsapp.com/send?phone=91${r['mobile'] ?? ''}'),
-                      child: const Icon(Icons.chat_rounded, size: 15, color: AppColors.whatsappGreen),
+                      child: const WhatsAppIcon(size: 16),
                     ),
                   ),
                 ],
@@ -776,7 +908,10 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
             decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
             children: [_th('#'), _th('Game Name'), _th('Open Time'), _th('Close Time'), _th('Result'), _th('Status'), _th('Active'), _th('Action')],
           ),
-          ..._rows.map((m) => TableRow(children: [
+          if (_rows.isEmpty)
+            TableRow(children: [_td('-'), _td('No games found'), _td('-'), _td('-'), _td('-'), _td('-'), _td('-'), _td('-')])
+          else
+            ..._rows.map((m) => TableRow(children: [
                 _td('${m['id']}'),
                 _td('${m['name']}'),
                 _td('${m['open_time']}'),
@@ -802,7 +937,10 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
             decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
             children: [_th('#'), _th('Game Type'), _th('Min Bid'), _th('Winning Rate'), _th('Action')],
           ),
-          ..._rows.map((r) => TableRow(children: [
+          if (_rows.isEmpty)
+            TableRow(children: [_td('-'), _td('No game rates found'), _td('-'), _td('-'), _td('-')])
+          else
+            ..._rows.map((r) => TableRow(children: [
                 _td('${r['id']}'),
                 _td('${r['title']}'),
                 _td('${r['min_bid']}'),
@@ -818,36 +956,68 @@ class _GenericModuleScreenState extends State<GenericModuleScreen> {
     }
 
     // Bid / Winning Report
+    final isWinReport = widget.title.toLowerCase().contains('winning');
     return Table(
       border: TableBorder.all(color: AppColors.borderLight, width: 1),
       children: [
         TableRow(
           decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
-          children: [_th('#'), _th('User'), _th('Game Name'), _th('Session'), _th('Mode'), _th('Number'), _th('Points'), _th('Won'), _th('Status')],
+          children: isWinReport
+              ? [_th('#'), _th('Date'), _th('User'), _th('Mobile'), _th('Game'), _th('Game Type'), _th('Session'), _th('Number'), _th('Amount'), _th('Wonamount')]
+              : [_th('#'), _th('Date'), _th('Name'), _th('Mobile'), _th('Game Name'), _th('Game Type'), _th('Session'), _th('Number'), _th('Points'), _th('Status')],
         ),
-        ..._rows.map((b) {
-              final uid = int.tryParse('${b['user_id'] ?? 0}') ?? 0;
-              return TableRow(children: [
-                _td('${b['id']}'),
-                _tdWidget(MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: InkWell(
-                    onTap: (uid > 0 && widget.onOpenUser != null) ? () => widget.onOpenUser!(uid) : null,
-                    child: Text(
-                      '${b['user_name'] ?? ''}',
-                      style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
+        if (_rows.isEmpty)
+          TableRow(children: [
+            _td('-'),
+            _td('-'),
+            _td('No records found'),
+            _td('-'),
+            _td('-'),
+            _td('-'),
+            _td('-'),
+            _td('-'),
+            _td('-'),
+            _td('-'),
+          ])
+        else
+          ..._rows.map((b) {
+            final uid = int.tryParse('${b['user_id'] ?? 0}') ?? 0;
+            final mobile = '${b['mobile'] ?? ''}';
+            return TableRow(children: [
+              _td('${b['id']}'),
+              _td('${b['bid_date'] ?? ''}'),
+              _tdWidget(MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: InkWell(
+                  onTap: (uid > 0 && widget.onOpenUser != null) ? () => widget.onOpenUser!(uid) : null,
+                  child: Text(
+                    '${b['user_name'] ?? ''}',
+                    style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              )),
+              _tdWidget(Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(mobile, style: const TextStyle(fontSize: 12.5)),
+                  const SizedBox(width: 5),
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: InkWell(
+                      onTap: () => openExternalUrl('https://api.whatsapp.com/send?phone=91$mobile'),
+                      child: const WhatsAppIcon(size: 15),
                     ),
                   ),
-                )),
-                _td('${b['market_name'] ?? ''}'),
-                _td('${b['session'] ?? ''}'),
-                _td('${b['mode_key'] ?? ''}'),
-                _td('${b['number_val'] ?? ''}'),
-                _td('₹${b['points'] ?? 0}'),
-                _td('₹${b['won_amount'] ?? 0}'),
-                _td('${b['status'] ?? ''}'),
-              ]);
-            }),
+                ],
+              )),
+              _td('${b['market_name'] ?? ''}'),
+              _td('${b['mode_key'] ?? ''}'),
+              _td('${b['session'] ?? ''}'),
+              _td('${b['number_val'] ?? ''}'),
+              _td('₹${b['points'] ?? 0}'),
+              _td(isWinReport ? '₹${b['won_amount'] ?? 0}' : '${b['status'] ?? ''}'),
+            ]);
+          }),
       ],
     );
   }

@@ -405,69 +405,134 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 180,
-                    child: TextField(controller: _filterDateCtrl, style: const TextStyle(fontSize: 13), decoration: _dec()),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton(
-                    onPressed: _loadHistory,
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                    child: const Text('Filter'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text('Result History', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 12),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 850),
-                  child: Table(
-                    border: TableBorder.all(color: AppColors.borderLight, width: 1),
-                    children: [
-                      TableRow(
-                        decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
-                        children: [
-                          _th('Game Name'),
-                          _th('Result Date'),
-                          _th('Open Number'),
-                          _th('Close Number'),
-                          _th('Revert Open'),
-                          _th('Revert Close'),
-                        ],
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 190,
+                      child: TextField(
+                        controller: _filterDateCtrl,
+                        readOnly: true,
+                        onTap: () async {
+                          final initial = DateTime.tryParse(_filterDateCtrl.text.trim()) ?? DateTime.now();
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: initial,
+                            firstDate: DateTime(2024),
+                            lastDate: DateTime.now().add(const Duration(days: 1)),
+                          );
+                          if (picked != null) {
+                            setState(() => _filterDateCtrl.text = picked.toIso8601String().split('T').first);
+                            _loadHistory();
+                          }
+                        },
+                        style: const TextStyle(fontSize: 13),
+                        decoration: _dec().copyWith(
+                          labelText: 'Result Date',
+                          suffixIcon: const Icon(Icons.calendar_today_outlined, size: 16),
+                        ),
                       ),
-                      ..._history.map((row) {
-                        final mid = int.tryParse('${row['market_id']}') ?? 0;
-                        final d = '${row['result_date'] ?? ''}';
-                        return TableRow(
+                    ),
+                    const SizedBox(width: 12),
+                    ElevatedButton(
+                      onPressed: _loadHistory,
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                      child: const Text('Filter'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text('Today Result History', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 12),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 920),
+                    child: Table(
+                      border: TableBorder.all(color: AppColors.borderLight, width: 1),
+                      children: [
+                        TableRow(
+                          decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
                           children: [
-                            _td(Text('${row['market_name'] ?? ''}', style: const TextStyle(fontSize: 13))),
-                            _td(Text(d, style: const TextStyle(fontSize: 13))),
-                            _td(Text('${row['open_digit'] ?? '*'}-${row['open_panna'] ?? '***'}',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                            _td(Text('${row['close_digit'] ?? '*'}-${row['close_panna'] ?? '***'}',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                            _td(ElevatedButton(
-                              onPressed: row['open_panna'] == null ? null : () => _revert(mid, d, 'open'),
-                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
-                              child: const Text('Revert Open', style: TextStyle(fontSize: 11.5)),
-                            )),
-                            _td(ElevatedButton(
-                              onPressed: row['close_panna'] == null ? null : () => _revert(mid, d, 'close'),
-                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
-                              child: const Text('Revert Close', style: TextStyle(fontSize: 11.5)),
-                            )),
+                            _th('#'),
+                            _th('Game Name'),
+                            _th('Result Date'),
+                            _th('Open Declare Time'),
+                            _th('Close Declare Time'),
+                            _th('Open Number'),
+                            _th('Close Number'),
+                            _th('Action'),
                           ],
-                        );
-                      }),
-                    ],
+                        ),
+                        if (_history.isEmpty)
+                          TableRow(
+                            children: [
+                              _td(const Text('-', style: TextStyle(fontSize: 13))),
+                              _td(const Text('No results declared for this date',
+                                  style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
+                              _td(const Text('-')),
+                              _td(const Text('-')),
+                              _td(const Text('-')),
+                              _td(const Text('-')),
+                              _td(const Text('-')),
+                              _td(const Text('-')),
+                            ],
+                          )
+                        else
+                          ..._history.asMap().entries.map((entry) {
+                            final idx = entry.key + 1;
+                            final row = entry.value;
+                            final mid = int.tryParse('${row['market_id']}') ?? 0;
+                            final d = '${row['result_date'] ?? ''}';
+                            return TableRow(
+                              children: [
+                                _td(Text('$idx', style: const TextStyle(fontSize: 13))),
+                                _td(Text('${row['market_name'] ?? ''}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
+                                _td(Text(d, style: const TextStyle(fontSize: 13))),
+                                _td(Text('${row['open_declared_at'] ?? '-'}', style: const TextStyle(fontSize: 12))),
+                                _td(Text('${row['close_declared_at'] ?? '-'}', style: const TextStyle(fontSize: 12))),
+                                _td(Text('${row['open_panna'] ?? '***'}-${row['open_digit'] ?? '*'}',
+                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                                _td(Text('${row['close_digit'] ?? '*'}-${row['close_panna'] ?? '***'}',
+                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                                _td(Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    if (row['open_panna'] != null)
+                                      ElevatedButton.icon(
+                                        onPressed: () => _revert(mid, d, 'open'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.danger,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                          minimumSize: const Size(0, 28),
+                                        ),
+                                        icon: const Icon(Icons.delete_outline, size: 14),
+                                        label: const Text('Delete Open', style: TextStyle(fontSize: 11)),
+                                      ),
+                                    if (row['close_panna'] != null)
+                                      ElevatedButton.icon(
+                                        onPressed: () => _revert(mid, d, 'close'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.danger,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                          minimumSize: const Size(0, 28),
+                                        ),
+                                        icon: const Icon(Icons.delete_outline, size: 14),
+                                        label: const Text('Delete Close', style: TextStyle(fontSize: 11)),
+                                      ),
+                                    if (row['open_panna'] == null && row['close_panna'] == null)
+                                      const Text('-', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                                  ],
+                                )),
+                              ],
+                            );
+                          }),
+                      ],
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

@@ -9,8 +9,9 @@ import '../widgets/sidebar_menu.dart';
 import '../widgets/top_header.dart';
 import 'change_password_screen.dart';
 import 'declare_result_screen.dart';
+import 'game_numbers_screen.dart';
 import 'generic_module_screen.dart';
-import 'satta_sync_screen.dart';
+import 'settings_screens.dart';
 import 'user_detail_screen.dart';
 import 'user_management_screen.dart';
 import 'winning_prediction_screen.dart';
@@ -221,8 +222,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return _buildDashboardContent();
       case 'Change Password':
         return ChangePasswordScreen(key: ValueKey('cp_$_refreshTick'));
-      case 'Live API Sync':
-        return SattaSyncScreen(key: ValueKey('sync_$_refreshTick'));
       case 'User Management':
         return UserManagementScreen(
           key: ValueKey('users_${_userFilter}_$_refreshTick'),
@@ -230,14 +229,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
           onOpenUser: _openUserDetail,
         );
       case 'Declare Result':
-        return DeclareResultScreen(key: ValueKey('declare_$_refreshTick'));
+      case 'Galidesawar Declare Result':
+        return DeclareResultScreen(
+          key: ValueKey('declare_${_activeMenu}_$_refreshTick'),
+          title: _activeMenu.toUpperCase(),
+        );
       case 'Winning Prediction':
         return WinningPredictionScreen(key: ValueKey('predict_$_refreshTick'));
+      case 'Game Numbers':
+        return GameNumbersScreen(key: ValueKey('gnum_$_refreshTick'));
+      case 'Main Settings':
+      case 'Contact Settings':
+      case 'How To Play':
+      case 'Slider Images':
+      case 'Withdraw Days':
+        return AdminSettingsScreen(
+          key: ValueKey('set_${_activeMenu}_$_refreshTick'),
+          title: _activeMenu,
+        );
       default:
         return GenericModuleScreen(
           key: ValueKey('$_activeMenu|${_moduleDate ?? ''}|${_moduleStatus ?? ''}|${_moduleMode ?? ''}|$_refreshTick'),
           title: _activeMenu,
-          category: 'Dashboards',
+          category: _activeMenu.startsWith('Galidesawar') ? 'Galidesawar' : 'Dashboards',
           onOpenUser: _openUserDetail,
           initialDate: _moduleDate,
           initialStatus: _moduleStatus,
