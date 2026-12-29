@@ -79,12 +79,15 @@ final class Router
             return $admin;
         }
 
-        $st = $pdo->prepare('SELECT id, name, mobile, wallet_balance, can_bet, is_active FROM users WHERE id = ? LIMIT 1');
+        $st = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
         $st->execute([(int) $claims['sub']]);
         $user = $st->fetch();
         if (!$user || (int) $user['is_active'] !== 1) {
             Response::error('User account blocked or not found', 401);
         }
-        return $user;
+        if ((int) ($claims['iat'] ?? 0) < (int) ($user['logout_before'] ?? 0)) {
+            Response::error('You have been logged out. Please log in again.', 401);
+        }
+        return array_intersect_key($user, array_flip(['id', 'name', 'mobile', 'wallet_balance', 'can_bet', 'is_active']));
     }
 }

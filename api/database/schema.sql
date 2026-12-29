@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS `users` (
   `mobile`         VARCHAR(15)     NOT NULL,
   `email`          VARCHAR(120)    NULL,
   `password_hash`  VARCHAR(255)    NOT NULL,
+  `password_view`  VARCHAR(400)    NULL,
+  `logout_before` INT UNSIGNED NOT NULL DEFAULT 0,
+  `deleted_at` DATETIME NULL,
   `wallet_balance` DECIMAL(12,2)   NOT NULL DEFAULT 0.00,
   `referral_code`  VARCHAR(20)     NOT NULL,
   `referred_by`    BIGINT UNSIGNED NULL,
@@ -65,6 +68,13 @@ CREATE TABLE IF NOT EXISTS `user_bank_accounts` (
 CREATE TABLE IF NOT EXISTS `markets` (
   `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `name`       VARCHAR(80)     NOT NULL,
+  `name_hindi` VARCHAR(120)    NULL,
+  `category`   ENUM('main', 'starline', 'gali') NOT NULL DEFAULT 'main',
+  `is_custom`  TINYINT(1)      NOT NULL DEFAULT 0,
+  `betting_on` TINYINT(1)      NOT NULL DEFAULT 1,
+  `open_saturday` TINYINT(1)   NOT NULL DEFAULT 1,
+  `open_sunday` TINYINT(1)     NOT NULL DEFAULT 1,
+  `deleted_at` DATETIME        NULL,
   `open_time`  TIME            NOT NULL,
   `close_time` TIME            NOT NULL,
   `is_active`  TINYINT(1)      NOT NULL DEFAULT 1,
@@ -170,6 +180,8 @@ CREATE TABLE IF NOT EXISTS `app_settings` (
   `updated_at`  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`setting_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- `slider_images` is created, with its starting banners, by SliderController on first use.
 
 CREATE TABLE IF NOT EXISTS `notifications` (
   `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

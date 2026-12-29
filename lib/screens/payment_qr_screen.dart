@@ -158,16 +158,20 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
     setState(() => _submitting = true);
     try {
       final session = Get.find<AppSession>();
-      await session.api.post('/wallet/deposit-request', {
+      final data = await session.api.post('/wallet/deposit-request', {
         'amount': amount,
         'method': _selectedMethod,
         'txn_ref': utr,
       });
+      final added = data is Map && data['status'] == 'approved';
+      if (added) await session.refreshProfile();
       if (mounted) {
         Get.back();
         Get.snackbar(
           'payment'.tr,
-          'Deposit request of ₹$amount submitted (UTR: $utr). Balance will be added once payment is verified.',
+          added
+              ? '₹$amount added to your wallet (UTR: $utr).'
+              : 'Deposit request of ₹$amount submitted (UTR: $utr). Balance will be added once payment is verified.',
           snackPosition: SnackPosition.BOTTOM,
           duration: const Duration(seconds: 4),
         );
@@ -374,7 +378,7 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Note: Wallet balance is credited only after payment verification.',
+                  'Note: Enter the correct UTR / Transaction ID of your payment.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: Colors.black54),
                 ),

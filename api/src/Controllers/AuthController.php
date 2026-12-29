@@ -6,8 +6,12 @@ namespace App\Controllers;
 use App\Config\Database;
 use App\Config\Env;
 use App\Core\Jwt;
+use App\Core\LedgerService;
+use App\Core\PasswordVault;
 use App\Core\Request;
 use App\Core\Response;
+use App\Core\Settings;
+use PDO;
 
 final class AuthController
 {
@@ -45,12 +49,22 @@ final class AuthController
         $code = 'SARA' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
         $hash = password_hash($password, PASSWORD_BCRYPT);
 
-        $ins = $pdo->prepare(
-            'INSERT INTO users (name, mobile, password_hash, referral_code, referred_by, last_login_at)
-             VALUES (?, ?, ?, ?, ?, NOW())'
+        $bonus = round(Settings::number(Settings::group('main'), 'welcome_bonus'), 2);
+        $userId = Database::transaction(
+            static function (PDO $tx) use ($name, $mobile, $hash, $code, $referredBy, $bonus): int {
+                $tx->prepare(
+                    'INSERT INTO users (name, mobile, password_hash, referral_code, referred_by, last_login_at)
+                     VALUES (?, ?, ?, ?, ?, NOW())'
+                )->execute([$name, $mobile, $hash, $code, $referredBy]);
+                $id = (int) $tx->lastInsertId();
+                if ($bonus > 0) {
+                    // "referral" is the ledger's promotional source; "admin" would count as funds added by hand.
+                    LedgerService::apply($tx, $id, 'credit', 'referral', $bonus, 'Welcome bonus');
+                }
+                return $id;
+            }
         );
-        $ins->execute([$name, $mobile, $hash, $code, $referredBy]);
-        $userId = (int) $pdo->lastInsertId();
+        PasswordVault::save($userId, $password);
 
         $token = Jwt::encode($userId, 'user', Env::int('JWT_EXPIRY_SECONDS', 604800));
         Response::ok([
@@ -59,7 +73,7 @@ final class AuthController
                 'id' => $userId,
                 'name' => $name,
                 'mobile' => $mobile,
-                'wallet_balance' => 0.0,
+                'wallet_balance' => max($bonus, 0.0),
                 'referral_code' => $code,
             ],
         ], 'Registration successful', 201);
@@ -87,6 +101,10 @@ final class AuthController
         }
 
         $pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')->execute([(int) $user['id']]);
+        // Accounts from before the admin could see passwords get their copy here.
+        if (PasswordVault::read((int) $user['id'], $user['password_view'] ?? null) !== $password) {
+            PasswordVault::save((int) $user['id'], $password);
+        }
         $token = Jwt::encode((int) $user['id'], 'user', Env::int('JWT_EXPIRY_SECONDS', 604800));
 
         Response::ok([
@@ -184,6 +202,7 @@ final class AuthController
         $hash = password_hash($newPass, PASSWORD_BCRYPT);
         Database::pdo()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
             ->execute([$hash, (int) $user['id']]);
+        PasswordVault::save((int) $user['id'], $newPass);
 
         Response::ok(null, 'Password updated successfully');
     }

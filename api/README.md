@@ -9,7 +9,7 @@ api/
 ├── .htaccess             # Apache rewrite + Authorization header pass-through
 ├── nginx.conf.example    # Nginx config for AWS EC2
 ├── database/
-│   ├── schema.sql        # 10 normalized InnoDB tables (no Starline/Jackpot)
+│   ├── schema.sql        # 10 normalized InnoDB tables (Starline and Galidesawar games are `markets.category`; their rules are in `Core/SideGames.php`)
 │   └── seed.sql          # Default admin, 18 markets, 18 game rates, settings
 ├── public/
 │   └── index.php         # Front controller & route registry
@@ -41,8 +41,8 @@ api/
 |---|---|---|
 | Health | `GET /api/v1/health` | Public |
 | Auth | `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/admin/login` | Public |
-| App Data | `GET /api/v1/markets`, `GET /api/v1/markets/{id}/chart`, `GET /api/v1/rates`, `GET /api/v1/settings`, `GET /api/v1/notifications` | Public |
+| App Data | `GET /api/v1/markets`, `GET /api/v1/markets/{id}/chart`, `GET /api/v1/rates`, `GET /api/v1/settings`, `GET /api/v1/sliders/{id}/image`, `GET /api/v1/notifications` | Public |
 | Profile | `GET /api/v1/auth/me`, `PUT /api/v1/auth/profile`, `POST /api/v1/auth/change-password`, `PUT /api/v1/auth/preferences` | JWT (`user`) |
 | Bids | `POST /api/v1/bids`, `GET /api/v1/bids/history` | JWT (`user`) |
 | Wallet | `GET /api/v1/wallet/passbook`, `GET/PUT /api/v1/wallet/bank-details`, `POST /api/v1/wallet/deposit-request`, `POST /api/v1/wallet/withdraw-request`, `GET /api/v1/wallet/requests` | JWT (`user`) |
-| Admin | `GET /api/v1/admin/dashboard`, `GET /api/v1/admin/users`, `PATCH /api/v1/admin/users/{id}/toggle`, `POST /api/v1/admin/users/{id}/adjust-balance`, `GET/POST /api/v1/admin/markets`, `PUT /api/v1/admin/rates`, `GET /api/v1/admin/results`, `POST /api/v1/admin/results/declare`, `POST /api/v1/admin/results/revert`, `GET /api/v1/admin/wallet-requests`, `POST /api/v1/admin/wallet-requests/{id}/process`, `GET /api/v1/admin/reports/bids`, `PUT /api/v1/admin/settings`, `POST /api/v1/admin/notifications` | JWT (`admin`) |
+| Admin | `GET /api/v1/admin/dashboard`, `GET /api/v1/admin/users`, `PATCH /api/v1/admin/users/{id}/toggle`, `POST /api/v1/admin/users/{id}/adjust-balance`, `GET/POST /api/v1/admin/markets`, `GET/PUT /api/v1/admin/rates`, `PUT/DELETE /api/v1/admin/bids/{id}`, `GET /api/v1/admin/results`, `POST /api/v1/admin/results/declare`, `POST /api/v1/admin/results/revert`, `GET /api/v1/admin/wallet-requests`, `POST /api/v1/admin/wallet-requests/{id}/process`, `GET /api/v1/admin/reports/bids`, `GET/PUT /api/v1/admin/settings`, `GET/POST /api/v1/admin/sliders`, `PATCH /api/v1/admin/sliders/{id}/toggle`, `DELETE /api/v1/admin/sliders/{id}`, `POST /api/v1/admin/notifications` | JWT (`admin`) |

@@ -4,7 +4,6 @@ import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/web_actions.dart';
 import '../widgets/skote_kit.dart';
-import '../widgets/whatsapp_icon.dart';
 
 /// Full user profile, bank/UPI details, actions, and all 7 history tables (matches userviews.php).
 class UserDetailScreen extends StatefulWidget {
@@ -77,6 +76,40 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       await AdminApi.instance.patch('/admin/users/${widget.userId}/toggle', {'field': field});
       await _load();
       _toast('User status updated');
+    } catch (e) {
+      _toast('$e');
+    }
+  }
+
+  Future<void> _logoutUser() async {
+    final ok = await skConfirm(context,
+        title: 'Logout Now',
+        message: 'Log ${_user['name']} out of the app? They can log in again.',
+        color: AppColors.danger);
+    if (!ok) return;
+    try {
+      await AdminApi.instance.post('/admin/users/${widget.userId}/logout');
+      _toast('User logged out');
+    } catch (e) {
+      _toast('$e');
+    }
+  }
+
+  Future<void> _deleteUser() async {
+    final balance = double.tryParse('${_user['wallet_balance'] ?? 0}') ?? 0;
+    final ok = await skConfirm(
+      context,
+      title: 'Delete Account',
+      message: 'Are you sure you want to delete the account of ${_user['name']}? They will not be able to log in, '
+          'and this cannot be undone from the panel. Their old bids stay in the reports.'
+          '${balance > 0 ? '\n\nTheir wallet still has ₹${fmtNum(balance)}.' : ''}',
+      color: AppColors.danger,
+    );
+    if (!ok) return;
+    try {
+      await AdminApi.instance.delete('/admin/users/${widget.userId}');
+      _toast('User deleted');
+      widget.onBack();
     } catch (e) {
       _toast('$e');
     }
@@ -183,214 +216,159 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) return const SkLoadingCard();
+    if (_error != null) {
+      return SkCard(
+        child: Text('Error loading user details: $_error', style: const TextStyle(color: AppColors.danger)),
+      );
+    }
+
+    final phone = isPhone(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SkPageTitle(
-          title: 'User Details',
-          parent: 'User Management',
-          current: 'User Details',
-          trailing: Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: SkButton('Back', small: true, outline: true, onPressed: widget.onBack),
+        SkPageTitle(title: 'User Details', parent: 'User Management', current: 'User Details', onParent: widget.onBack),
+        if (phone) ...[
+          _buildProfileCard(),
+          const SizedBox(height: kGap),
+          _buildPersonalCard(),
+        ] else
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(flex: 312, child: _buildProfileCard()),
+                const SizedBox(width: kGap),
+                Expanded(flex: 646, child: _buildPersonalCard()),
+              ],
+            ),
           ),
-        ),
-        if (_loading)
-          Container(
-            decoration: skoteCardDecoration(),
-            padding: const EdgeInsets.all(40),
-            child: const Center(child: CircularProgressIndicator()),
-          )
-        else if (_error != null)
-          Container(
-            decoration: skoteCardDecoration(),
-            padding: const EdgeInsets.all(24),
-            child: Text('Error loading user details: $_error', style: const TextStyle(color: AppColors.danger)),
-          )
-        else ...[
-          _buildTopProfileCard(),
-          const SizedBox(height: kGap),
-          _buildSummaryButtons(),
-          const SizedBox(height: kGap),
-          _buildPersonalInfoCard(),
-          const SizedBox(height: kGap),
-          _buildPaymentInfoCard(),
-          const SizedBox(height: kGap),
-          _buildSimpleAmountTable('Fund Credit (Admin)', _adminCredits, isCredit: true),
-          const SizedBox(height: kGap),
-          _buildSimpleAmountTable('Fund Debit (Admin)', _adminDebits, isCredit: false),
-          const SizedBox(height: kGap),
-          _buildRequestsTable('Add Fund Request (UPI)', _deposits, isDeposit: true),
-          const SizedBox(height: kGap),
-          _buildRequestsTable('Withdraw Fund', _withdraws, isDeposit: false),
-          const SizedBox(height: kGap),
-          _buildBidsTable('Bid History', _bids, winningOnly: false),
-          const SizedBox(height: kGap),
-          _buildTransactionsCard(),
-          const SizedBox(height: kGap),
-          _buildBidsTable('Winning History Report', _winnings, winningOnly: true),
-        ],
+        const SizedBox(height: kGap),
+        _buildPaymentCard(),
+        const SizedBox(height: kGap),
+        _buildFunds('Fund Credit (Admin)', _adminCredits, status: 'Credited', totalColor: AppColors.creditGreen),
+        const SizedBox(height: kGap),
+        _buildFunds('Fund Debit (Admin)', _adminDebits,
+            status: 'Debited', totalColor: AppColors.debitRed, inset: 12, dateLabel: 'Request Date'),
+        const SizedBox(height: kGap),
+        _buildFunds('Add Fund Request (UPI)', _deposits, remarkKey: 'txn_ref'),
+        const SizedBox(height: kGap),
+        _buildFunds('Withdraw Fund', _withdraws, remarkKey: 'payout_detail', inset: 12, dateLabel: 'Request Date'),
+        const SizedBox(height: kGap),
+        _buildBids('Bid History', _bids),
+        const SizedBox(height: kGap),
+        _buildTransactions(),
+        const SizedBox(height: kGap),
+        _buildBids('Winning History Report', _winnings, won: true),
       ],
     );
   }
 
-  Widget _buildTopProfileCard() {
-    final isNarrow = MediaQuery.of(context).size.width < 650;
-    final name = '${_user['name'] ?? ''}';
-    final mobile = '${_user['mobile'] ?? ''}';
-    final isActive = _user['is_active'] == 1 || _user['is_active'] == true;
-    final canBet = _user['can_bet'] == 1 || _user['can_bet'] == true;
-    final balance = fmtNum(_user['wallet_balance']);
-    final bannerHeight = isNarrow ? 155.0 : 145.0;
+  bool _on(String key) => _user[key] == 1 || _user[key] == true;
 
+  Widget _buildProfileCard() {
+    final mobile = '${_user['mobile'] ?? ''}';
+    final phone = isPhone(context);
     return Container(
       decoration: skoteCardDecoration(),
       clipBehavior: Clip.antiAlias,
-      child: Stack(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Column(
-            children: [
-              Container(
-                width: double.infinity,
-                constraints: BoxConstraints(minHeight: bannerHeight),
-                color: AppColors.softPrimary,
-                padding: const EdgeInsets.all(20),
-                child: Wrap(
-                  spacing: 16,
-                  runSpacing: 12,
-                  alignment: WrapAlignment.spaceBetween,
-                  children: [
-                    Column(
+          Container(
+            height: phone ? 233 : 253,
+            color: AppColors.softPrimary,
+            padding: const EdgeInsets.fromLTRB(16, 13, 13, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 3, right: 8),
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(name,
-                            style: const TextStyle(color: AppColors.primary, fontSize: 18, fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(mobile, style: const TextStyle(color: AppColors.primary, fontSize: 14)),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              onTap: () => openExternalUrl('tel:+91$mobile'),
-                              child: const Icon(Icons.phone_android_rounded, size: 17, color: AppColors.primary),
-                            ),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              onTap: () => openExternalUrl('https://wa.me/91$mobile'),
-                              child: const WhatsAppIcon(size: 17),
-                            ),
-                          ],
+                        Text(
+                          '${_user['name'] ?? ''}',
+                          style: const TextStyle(
+                              color: AppColors.primary, fontSize: 16.25, height: 1.2, fontWeight: FontWeight.w500),
                         ),
-                      ],
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        _pillToggleRow('Active :', isActive, () => _toggle('is_active')),
                         const SizedBox(height: 8),
-                        _pillToggleRow('Betting :', canBet, () => _toggle('can_bet')),
+                        Text(mobile, style: const TextStyle(color: AppColors.primary, fontSize: 13, height: 1.5)),
+                        _contactIcons(mobile),
                       ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(20, isNarrow ? 44 : 18, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Row(
+                    _statusRow('Active : ', _on('is_active'), () => _toggle('is_active')),
+                    const SizedBox(height: 34),
+                    _statusRow('Betting : ', _on('can_bet'), () => _toggle('can_bet')),
+                    const SizedBox(height: 34),
+                    Flex(
+                      direction: phone ? Axis.horizontal : Axis.vertical,
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: phone ? CrossAxisAlignment.center : CrossAxisAlignment.end,
                       children: [
-                        SizedBox(width: isNarrow ? 0 : 110),
-                        Expanded(
-                          child: Wrap(
-                            spacing: 24,
-                            runSpacing: 12,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              const Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Security Password', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-                                  SizedBox(height: 2),
-                                  Text('••••••', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                              ElevatedButton(
-                                onPressed: _openPasswordDialog,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                ),
-                                child: const Text('Change'),
-                              ),
-                            ],
-                          ),
-                        ),
+                        const Text('Delete Account ', style: TextStyle(fontSize: 13, height: 1.5)),
+                        _pill('Delete', AppColors.danger, _deleteUser),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    const Divider(),
-                    const SizedBox(height: 12),
-                    const Text('Available Balance', style: TextStyle(fontSize: 13.5, color: AppColors.textMuted)),
-                    const SizedBox(height: 4),
-                    Text('₹$balance', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 40,
-                            child: ElevatedButton(
-                              onPressed: () => _openFundDialog('credit'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.success,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                              ),
-                              child: const Text('Add Money', style: TextStyle(fontWeight: FontWeight.w600)),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: SizedBox(
-                            height: 40,
-                            child: ElevatedButton(
-                              onPressed: () => _openFundDialog('debit'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.danger,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                              ),
-                              child: const Text('Withdraw', style: TextStyle(fontWeight: FontWeight.w600)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    const SizedBox(height: 34),
+                    const Text('Logout Status :', style: TextStyle(fontSize: 13, height: 1.5)),
+                    _pill('Logout Now', AppColors.success, _logoutUser),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          Positioned(
-            left: 20,
-            top: bannerHeight - 36,
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: AppColors.cardBg,
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFEFF2F7), width: 1),
-              ),
-              child: const CircleAvatar(
-                radius: 34,
-                backgroundColor: AppColors.softPrimary,
-                backgroundImage: AssetImage('assets/images/avatar-1.jpg'),
-              ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, phone ? 94 : 24, 17, 21),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!phone) const Spacer(flex: 98),
+                Expanded(
+                  flex: 98,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Security Password',
+                          style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.textMuted)),
+                      _password(const TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w500)),
+                    ],
+                  ),
+                ),
+                SkButton('Change', onPressed: _openPasswordDialog),
+                if (phone) const Spacer(flex: 50),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: AppColors.borderLight),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 21, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Available Balance',
+                    style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.textMuted)),
+                const SizedBox(height: 8),
+                Text(fmtNum(_user['wallet_balance']),
+                    style: const TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w500)),
+                const SizedBox(height: 25),
+                if (phone) ...[
+                  _fundButton('Add Money', AppColors.success, 'credit'),
+                  const SizedBox(height: 16),
+                  _fundButton('Withdraw', AppColors.danger, 'debit'),
+                ] else
+                  Row(children: [
+                    Expanded(child: _fundButton('Add Money', AppColors.success, 'credit')),
+                    const SizedBox(width: kGap),
+                    Expanded(child: _fundButton('Withdraw', AppColors.danger, 'debit')),
+                  ]),
+              ],
             ),
           ),
         ],
@@ -398,259 +376,356 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     );
   }
 
-  Widget _pillToggleRow(String label, bool active, VoidCallback onTap) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textDark)),
-        const SizedBox(width: 8),
-        InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            decoration: BoxDecoration(
-              color: active ? AppColors.success : AppColors.danger,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              active ? 'Yes' : 'No',
-              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-            ),
+  Widget _fundButton(String label, Color color, String direction) =>
+      SkButton(label, size: SkSize.small, block: true, color: color, onPressed: () => _openFundDialog(direction));
+
+  /// Readable once the player has signed in, or had a password set here, since the server began keeping a copy.
+  Widget _password(TextStyle style) {
+    final password = _user['password'] as String?;
+    return password != null
+        ? SelectableText(password, style: style)
+        : Tooltip(message: 'Shows after this user logs in again', child: Text('••••••', style: style));
+  }
+
+  /// Keeps the card's columns readable on a phone by letting them scroll sideways.
+  Widget _wide(double width, Widget child) => isPhone(context)
+      ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: width, child: child))
+      : child;
+
+  Widget _contactIcons(String mobile) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: () => openExternalUrl('tel:+91$mobile'),
+            child: const Icon(Icons.phone_android, size: 14, color: AppColors.primary),
           ),
+          const SizedBox(width: 3),
+          InkWell(
+            onTap: () => openExternalUrl('https://wa.me/91$mobile'),
+            child: const Icon(Bx.whatsapp, size: 14, color: AppColors.primary),
+          ),
+        ],
+      );
+
+  Widget _statusRow(String label, bool on, VoidCallback onTap) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13, height: 1.5)),
+          _pill(on ? 'Yes' : 'No', on ? AppColors.success : AppColors.danger, onTap),
+        ],
+      );
+
+  Widget _pill(String text, Color color, VoidCallback? onTap) {
+    final pill = InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 18.5,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(10)),
+        child: Center(
+          widthFactor: 1,
+          child: Text(text,
+              style: const TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w500, color: Colors.white)),
         ),
-      ],
-    );
-  }
-
-  Widget _buildSummaryButtons() {
-    final items = [
-      ('Total Deposit : ₹${fmtNum(_summary['total_deposit'])}', AppColors.success),
-      ('Total Withdraw : ₹${fmtNum(_summary['total_withdraw'])}', AppColors.danger),
-      ('Total Bid : ₹${fmtNum(_summary['total_bid'])}', const Color(0xFF50A5F1)),
-      ('Total Winning : ₹${fmtNum(_summary['total_winning'])}', const Color(0xFFF1B44C)),
-    ];
-    return Wrap(
-      spacing: 12,
-      runSpacing: 10,
-      children: items
-          .map((e) => Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                decoration: BoxDecoration(color: e.$2, borderRadius: BorderRadius.circular(4)),
-                child: Text(e.$1, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
-              ))
-          .toList(),
-    );
-  }
-
-  Widget _buildPersonalInfoCard() {
-    final mobile = '${_user['mobile'] ?? ''}';
-    return _infoCard('Personal Information', [
-      ('Full Name', '${_user['name'] ?? '-'}'),
-      ('Email', '${_user['email'] ?? '-'}'),
-      ('Mobile', mobile),
-      ('Referral Code', '${_user['referral_code'] ?? '-'}'),
-      ('Creation Date', fmtDateTime(_user['created_at'])),
-      ('Last Login', fmtDateTime(_user['last_login_at'] ?? '-')),
-    ]);
-  }
-
-  Widget _buildPaymentInfoCard() {
-    final b = _bank ?? const {};
-    return _infoCard('Payment Information', [
-      ('Bank Name', '${b['bank_name'] ?? '-'}'),
-      ('A/c Holder Name', '${b['holder_name'] ?? '-'}'),
-      ('A/c Number', '${b['account_number'] ?? '-'}'),
-      ('IFSC Code', '${b['ifsc_code'] ?? '-'}'),
-      ('PhonePe No.', '${b['phonepe_number'] ?? '-'}'),
-      ('Google Pay No.', '${b['gpay_number'] ?? '-'}'),
-      ('Paytm No.', '${b['paytm_number'] ?? '-'}'),
-    ]);
-  }
-
-  Widget _infoCard(String title, List<(String, String)> pairs) {
-    return Container(
-      decoration: skoteCardDecoration(),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final twoCol = constraints.maxWidth >= 600;
-              final itemW = twoCol ? (constraints.maxWidth - 24) / 2 : constraints.maxWidth;
-              return Wrap(
-                spacing: 24,
-                runSpacing: 0,
-                children: pairs
-                    .map((p) => SizedBox(
-                          width: itemW,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: const BoxDecoration(
-                              border: Border(bottom: BorderSide(color: AppColors.borderLight)),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  flex: 2,
-                                  child: Text('${p.$1} :',
-                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: SelectableText(p.$2, style: const TextStyle(fontSize: 13)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ))
-                    .toList(),
-              );
-            },
-          ),
-        ],
       ),
     );
+    return onTap != null ? pill : Tooltip(message: kUnavailable, child: Opacity(opacity: 0.65, child: pill));
   }
 
-  Widget _buildSimpleAmountTable(String title, List<Map<String, dynamic>> rows, {required bool isCredit}) {
-    final total = rows.fold<double>(0, (s, r) => s + (double.tryParse('${r['amount'] ?? 0}') ?? 0));
-    return _tableCard(
-      '$title (${rows.length})  —  Total: ₹${total.toStringAsFixed(0)}',
-      ['#', 'Amount', 'Remark', 'Date', 'Status'],
-      rows
-          .map((r) => [
-                Text('${r['id']}', style: const TextStyle(fontSize: 13)),
-                Text('₹${fmtNum(r['amount'])}',
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: isCredit ? AppColors.success : AppColors.danger)),
-                Text('${r['remark'] ?? ''}', style: const TextStyle(fontSize: 13)),
-                Text(fmtDateTime(r['created_at']), style: const TextStyle(fontSize: 13)),
-                Text(isCredit ? 'Credited' : 'Debited',
-                    style: TextStyle(fontSize: 12, color: isCredit ? AppColors.success : AppColors.danger)),
-              ])
-          .toList(),
-    );
-  }
+  static const _line = BorderSide(color: AppColors.borderLight);
 
-  Widget _buildRequestsTable(String title, List<Map<String, dynamic>> rows, {required bool isDeposit}) {
-    return _tableCard(
-      '$title (${rows.length})',
-      ['#', 'Method', 'Amount', isDeposit ? 'UTR / Ref' : 'Payout Detail', 'Date', 'Status'],
-      rows
-          .map((r) => [
-                Text('${r['id']}', style: const TextStyle(fontSize: 13)),
-                Text(fmtMode(r['method']), style: const TextStyle(fontSize: 13)),
-                Text('₹${fmtNum(r['amount'])}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                Text('${(isDeposit ? r['txn_ref'] : r['payout_detail']) ?? '-'}',
-                    style: const TextStyle(fontSize: 13)),
-                Text(fmtDateTime(r['created_at']), style: const TextStyle(fontSize: 13)),
-                _statusBadge('${r['status'] ?? 'pending'}'),
-              ])
-          .toList(),
-    );
-  }
-
-  Widget _buildBidsTable(String title, List<Map<String, dynamic>> rows, {required bool winningOnly}) {
-    return _tableCard(
-      '$title (${rows.length})',
-      ['#', 'Game Name', 'Game Type', 'Session', 'Number', 'Points', if (winningOnly) 'Won Point', 'Status', 'Date'],
-      rows
-          .map((b) => [
-                Text('${b['id']}', style: const TextStyle(fontSize: 13)),
-                Text('${b['market_name'] ?? ''}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-                Text(fmtMode(b['mode_key']), style: const TextStyle(fontSize: 13)),
-                Text(fmtMode(b['session']), style: const TextStyle(fontSize: 13)),
-                Text('${b['number_val'] ?? ''}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                Text('₹${fmtNum(b['points'])}', style: const TextStyle(fontSize: 13)),
-                if (winningOnly)
-                  Text('₹${fmtNum(b['won_amount'])}',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.success)),
-                _statusBadge('${b['status'] ?? 'pending'}'),
-                Text(fmtDay(b['bid_date']), style: const TextStyle(fontSize: 13)),
-              ])
-          .toList(),
-    );
-  }
-
-  Widget _buildTransactionsCard() {
-    final filtered = _transactions.where((t) {
-      if (_txTab == 1) return t['direction'] == 'credit';
-      if (_txTab == 2) return t['direction'] == 'debit';
-      return true;
-    }).toList();
-
-    return Container(
-      decoration: skoteCardDecoration(),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  /// Borderless label/value rows with a rule above each.
+  Widget _infoRows(List<List<(String, Widget)>> rows, List<int> flex) => Column(
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text('Wallet Transaction History', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+          for (final row in rows)
+            Container(
+              constraints: const BoxConstraints(minHeight: 33.5),
+              padding: const EdgeInsets.symmetric(horizontal: 7),
+              decoration: const BoxDecoration(border: Border(top: _line)),
+              child: Row(
                 children: [
-                  _tabChip('All', 0),
-                  const SizedBox(width: 6),
-                  _tabChip('Credit', 1),
-                  const SizedBox(width: 6),
-                  _tabChip('Debit', 2),
+                  for (final (i, cell) in row.indexed)
+                    Expanded(
+                      flex: flex[i],
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('${cell.$1} : ',
+                              style: const TextStyle(fontSize: 13, height: 1.5, fontWeight: FontWeight.w600)),
+                          cell.$2,
+                        ],
+                      ),
+                    ),
                 ],
               ),
-            ],
+            ),
+        ],
+      );
+
+  Widget _value(Object? v) => SelectableText('${v ?? ''}', style: const TextStyle(fontSize: 13, height: 1.5));
+
+  Widget _buildPersonalCard() {
+    final mobile = '${_user['mobile'] ?? ''}';
+    TableRow row(String a, Widget b, String c, Widget d) {
+      Widget cell(Widget child) => Padding(padding: const EdgeInsets.fromLTRB(7, 7, 4, 7), child: child);
+      Widget head(String t) =>
+          cell(Text('$t :', style: const TextStyle(fontSize: 13, height: 1.5, fontWeight: FontWeight.w600)));
+      return TableRow(
+        decoration: const BoxDecoration(border: Border(top: _line)),
+        children: [head(a), cell(b), head(c), cell(d)],
+      );
+    }
+
+    Widget total(String label, String key, Color color) => Container(
+          height: 26.5,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text('$label : ${fmtNum(_summary[key])}',
+                style: const TextStyle(fontSize: 11.375, height: 1.3, color: Colors.white)),
           ),
-          const SizedBox(height: 12),
-          _buildDataTable(
-            ['#', 'Type', 'Source', 'Amount', 'Balance After', 'Remark', 'Date'],
-            filtered
-                .map((t) {
-                  final isCr = t['direction'] == 'credit';
-                  return [
-                    Text('${t['id']}', style: const TextStyle(fontSize: 13)),
-                    Text(isCr ? 'CREDIT' : 'DEBIT',
-                        style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: isCr ? AppColors.success : AppColors.danger)),
-                    Text('${t['source'] ?? ''}', style: const TextStyle(fontSize: 13)),
-                    Text('${isCr ? '+' : '-'}₹${fmtNum(t['amount'])}',
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: isCr ? AppColors.success : AppColors.danger)),
-                    Text('₹${fmtNum(t['balance_after'])}', style: const TextStyle(fontSize: 13)),
-                    Text('${t['remark'] ?? ''}', style: const TextStyle(fontSize: 13)),
-                    Text(fmtDateTime(t['created_at']), style: const TextStyle(fontSize: 12)),
-                  ];
-                })
-                .toList(),
+        );
+
+    return Container(
+      decoration: skoteCardDecoration(),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SkCardTitle('Personal Information'),
+          const SizedBox(height: 24),
+          _wide(
+            560,
+            Table(
+              columnWidths: const {
+                0: FlexColumnWidth(142),
+                1: FlexColumnWidth(175),
+                2: FlexColumnWidth(108),
+                3: FlexColumnWidth(182),
+              },
+              children: [
+                row('Full Name', _value(_user['name']), 'Email', _value(_user['email'])),
+                row(
+                  'Mobile',
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 4,
+                    children: [_value(mobile), _contactIcons(mobile)],
+                  ),
+                  'Password',
+                  _password(const TextStyle(fontSize: 13, height: 1.5)),
+                ),
+                row('Creation Date', _value(fmtDateTime(_user['created_at'], separator: ' ')), 'Last Login',
+                    _value(fmtDateTime(_user['last_login_at'], separator: ' '))),
+              ],
+            ),
           ),
+          const SizedBox(height: 16),
+          for (final pair in isPhone(context)
+              ? const [
+                  [0, 1],
+                  [2, 3]
+                ]
+              : const [
+                  [0, 1, 2, 3]
+                ]) ...[
+            if (pair.first > 0) const SizedBox(height: 8),
+            Row(children: [
+              for (final i in pair) ...[
+                if (i > pair.first) SizedBox(width: isPhone(context) ? 8 : kGap),
+                Expanded(
+                  child: total(
+                    const ['Total Deposit', 'Total Withdraw', 'Total Bid', 'Total Winning'][i],
+                    const ['total_deposit', 'total_withdraw', 'total_bid', 'total_winning'][i],
+                    const [AppColors.success, AppColors.danger, AppColors.info, AppColors.warning][i],
+                  ),
+                ),
+              ],
+            ]),
+          ],
         ],
       ),
     );
   }
 
-  Widget _tabChip(String label, int idx) =>
-      SkButton(label, small: true, outline: _txTab != idx, onPressed: () => setState(() => _txTab = idx));
+  Widget _buildPaymentCard() {
+    final b = _bank ?? const {};
+    return SkCard(
+      title: 'Payment Information',
+      titleGap: 24,
+      child: _wide(
+          480,
+          _infoRows([
+            [
+              ('Bank Name', _value(b['bank_name'])),
+              ('Branch Address', _value('')),
+              ('Referral Code', _value(_user['referral_code']))
+            ],
+            [
+              ('A/c Holder Name', _value(b['holder_name'])),
+              ('A/c Number', _value(b['account_number'])),
+              ('IFSC Code', _value(b['ifsc_code'])),
+            ],
+            [
+              ('PhonePe No.', _value(b['phonepe_number'])),
+              ('Google Pay No.', _value(b['gpay_number'])),
+              ('Paytm No.', _value(b['paytm_number'])),
+            ],
+          ], const [
+            358,
+            338,
+            246
+          ])),
+    );
+  }
 
-  Widget _tableCard(String title, List<String> headers, List<List<Widget>> rows) =>
-      SkCard(title: title, child: _buildDataTable(headers, rows));
+  Widget _buildFunds(
+    String title,
+    List<Map<String, dynamic>> rows, {
+    String remarkKey = 'remark',
+    String? status,
+    Color? totalColor,
+    double inset = 0,
+    String dateLabel = 'Date',
+  }) {
+    final total = rows.fold<double>(0, (s, r) => s + (double.tryParse('${r['amount'] ?? 0}') ?? 0));
+    return SkCard(
+      title: title,
+      inset: inset,
+      bottom: 22,
+      child: SkDataTable(
+        headers: ['#', 'Request Amount', 'Remark', dateLabel, 'Time', 'Status'],
+        footer: totalColor == null ? null : SkFooter(totalColor, 'Total : ${fmtNum(total)}'),
+        rows: [
+          for (final (i, r) in rows.indexed)
+            [
+              '${i + 1}',
+              fmtNum(r['amount']),
+              '${r[remarkKey] ?? ''}',
+              SkCell.text(fmtDayCell(context, r['created_at']), r['created_at']),
+              SkCell.text(fmtTime(r['created_at']), '${r['created_at'] ?? ''}'.split(' ').last),
+              status != null ? SkBadge(status, AppColors.success) : SkBadge.request(r['status']),
+            ],
+        ],
+      ),
+    );
+  }
 
-  Widget _buildDataTable(List<String> headers, List<List<Widget>> rows) => SkTable(headers: headers, rows: rows);
+  Widget _buildBids(String title, List<Map<String, dynamic>> rows, {bool won = false}) {
+    return SkCard(
+      title: title,
+      inset: 12,
+      bottom: 22,
+      child: SkDataTable(
+        minWidth: 900,
+        headers: [
+          '#',
+          'Game Name',
+          'Game Type',
+          'Session',
+          won ? 'Digits' : 'Open Digit',
+          'Close Digits',
+          won ? 'Panna' : 'Open Panna',
+          'Close Panna',
+          won ? 'Added Point' : 'Points',
+          won ? 'Won Point' : 'Status',
+          'Date',
+          'Time',
+        ],
+        rows: [
+          for (final (i, b) in rows.indexed)
+            [
+              '${i + 1}',
+              '${b['market_name'] ?? ''}',
+              fmtMode(b['mode_key']),
+              b['session'] == 'full' ? '' : fmtMode(b['session']),
+              ...bidNumberCells(b),
+              fmtNum(b['points']),
+              won
+                  ? fmtNum(b['won_amount'])
+                  : switch ('${b['status']}') {
+                      'won' => 'Win',
+                      'lost' => 'Loss',
+                      'reverted' => 'Reverted',
+                      _ => '-',
+                    },
+              SkCell.text(fmtDayCell(context, b['bid_date']), b['bid_date']),
+              SkCell.text(fmtTime(b['created_at']), '${b['created_at'] ?? ''}'.split(' ').last),
+            ],
+        ],
+      ),
+    );
+  }
 
-  Widget _statusBadge(String status) => switch (status.toLowerCase()) {
-        'approved' || 'rejected' => SkBadge.request(status.toLowerCase()),
-        final s => SkBadge.bid(s),
-      };
+  Widget _buildTransactions() {
+    const directions = [null, 'credit', 'debit'];
+    final wanted = directions[_txTab];
+    final rows = _transactions.where((t) => wanted == null || t['direction'] == wanted).toList();
+    return SkCard(
+      title: 'Wallet Transaction History',
+      inset: 12,
+      titleGap: 5,
+      bottom: 38,
+      child: Column(
+        children: [
+          Row(children: [
+            for (final (i, label) in const ['All', 'Credit', 'Debit'].indexed)
+              Expanded(
+                child: InkWell(
+                  onTap: () => setState(() => _txTab = i),
+                  child: Container(
+                    height: 35.5,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: i == _txTab ? AppColors.primary : AppColors.borderLight,
+                          width: i == _txTab ? 2 : 1,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: i == _txTab ? AppColors.primary : AppColors.textDark,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: SkDataTable(
+              key: ValueKey(_txTab),
+              headers: const ['#', 'Amount', 'Remark', 'Date', 'Time'],
+              rows: [
+                for (final (i, t) in rows.indexed)
+                  [
+                    '${i + 1}',
+                    SkCell(
+                      Text(
+                        '${t['direction'] == 'credit' ? '+' : '-'} ${fmtNum(t['amount'])}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: t['direction'] == 'credit' ? AppColors.success : AppColors.danger,
+                        ),
+                      ),
+                      t['amount'],
+                    ),
+                    '${t['remark'] ?? ''}',
+                    SkCell.text(fmtDayCell(context, t['created_at']), t['created_at']),
+                    SkCell.text(fmtTime(t['created_at']), '${t['created_at'] ?? ''}'.split(' ').last),
+                  ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

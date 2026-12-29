@@ -37,6 +37,13 @@ class KpiCardData {
 }
 
 class StaticDashboardData {
+  /// Which games a screen works on: 'main', 'starline' or 'gali'.
+  static String categoryOf(String id) => id.startsWith('Starline')
+      ? 'starline'
+      : id.startsWith('Galidesawar')
+          ? 'gali'
+          : 'main';
+
   static const List<SidebarItemData> sidebarItems = [
     SidebarItemData(title: 'Dashboard', icon: Bx.homeCircle),
     SidebarItemData(title: 'User Management', icon: Bx.userDetail),
@@ -92,6 +99,19 @@ class StaticDashboardData {
       ],
     ),
     SidebarItemData(
+      title: 'Starline Management',
+      icon: Bx.file,
+      subItems: [
+        SidebarSubItem('Starline Game Name', 'Game Name'),
+        SidebarSubItem('Starline Game Rates', 'Game Rates'),
+        SidebarSubItem('Starline Bid History', 'Bid History'),
+        SidebarSubItem('Starline Declare Result', 'Declare Result'),
+        SidebarSubItem('Starline Winning Prediction', 'Winning Prediction'),
+        SidebarSubItem('Starline Winning Report', 'Starline Winning report'),
+        SidebarSubItem('Starline Bid Revert', 'Bid Revert'),
+      ],
+    ),
+    SidebarItemData(
       title: 'Galidesawar',
       icon: Bx.file,
       subItems: [
@@ -99,7 +119,9 @@ class StaticDashboardData {
         SidebarSubItem('Galidesawar Game Rates', 'Game Rates'),
         SidebarSubItem('Galidesawar Bid History', 'Bid History'),
         SidebarSubItem('Galidesawar Declare Result', 'Declare Result'),
-        SidebarSubItem('Galidesawar Winning Report', 'Winning Report'),
+        SidebarSubItem('Galidesawar Winning Prediction', 'Winning Prediction'),
+        SidebarSubItem('Galidesawar Winning Report', 'Winning report'),
+        SidebarSubItem('Galidesawar Bid Revert', 'Bid Revert'),
       ],
     ),
   ];

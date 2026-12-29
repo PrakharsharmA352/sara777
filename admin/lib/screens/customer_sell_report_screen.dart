@@ -80,12 +80,12 @@ class _CustomerSellReportScreenState extends State<CustomerSellReportScreen> {
     const digits = MatkaNumbers.singleDigits;
     return Column(
       children: [
-        SkCard(
+        SkCard.filter(
           title: 'Customer Sell Report',
           child: SkGrid(cols: [
-            SkCol(3, SkField('Date', SkDate(value: _date, onChanged: (v) => setState(() => _date = v)))),
+            SkCol(2, SkField('Date', SkDate(value: _date, onChanged: (v) => setState(() => _date = v)))),
             SkCol(
-              3,
+              2,
               SkField(
                 'Game Name',
                 SkSelect<int>(
@@ -138,55 +138,80 @@ class _CustomerSellReportScreenState extends State<CustomerSellReportScreen> {
   }
 
   Widget _section(String title, List<String> numbers, {bool last = false}) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: last ? 0 : kGap),
-      child: SkCard(
-        title: title,
-        child: LayoutBuilder(
-          builder: (context, c) {
-            // First strip gives two cells to the Digit/Point captions.
-            final cells = (c.maxWidth / 58).floor().clamp(5, 12);
-            final cellWidth = c.maxWidth / cells;
-            final strips = <Widget>[];
-            var i = 0;
-            while (i < numbers.length) {
-              final head = i == 0;
-              final take = head ? cells - 2 : cells;
-              strips.add(_strip(numbers.skip(i).take(take).toList(), cellWidth, head));
-              i += take;
-            }
-            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: strips);
-          },
-        ),
+    // Twelve cells a row; the first row gives two of them to the Digit/Point captions.
+    final phone = isPhone(context);
+    final cells = phone ? 1 : 12;
+    final strips = <Widget>[if (phone) _strip(const [], 2, true)];
+    for (var i = 0; i < numbers.length;) {
+      final head = i == 0 && !phone;
+      final take = head ? cells - 2 : cells;
+      strips.add(_strip(numbers.skip(i).take(take).toList(), cells, head));
+      i += take;
+    }
+    return Container(
+      width: double.infinity,
+      margin: EdgeInsets.only(bottom: last ? 0 : kGap),
+      decoration: skoteCardDecoration(),
+      padding: const EdgeInsets.fromLTRB(8, 20, 8, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(padding: const EdgeInsets.only(left: 12, bottom: 7), child: SkCardTitle(title)),
+          ...strips,
+        ],
       ),
     );
   }
 
-  Widget _strip(List<String> numbers, double cellWidth, bool head) {
-    const bold = TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
-    Widget cell(Widget child) => SizedBox(height: 29, child: Center(child: child));
+  Widget _strip(List<String> numbers, int cells, bool head) {
+    const line = BorderSide();
+    const bold = TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w700);
+    Widget cell(Widget child) => SizedBox(height: 29.8, child: Center(child: child));
+    final used = numbers.length + (head ? 2 : 0);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: Table(
-        border: TableBorder.all(color: const Color(0xFF3B3F44)),
-        defaultColumnWidth: FixedColumnWidth(cellWidth),
-        columnWidths: head ? {0: FixedColumnWidth(cellWidth * 2)} : null,
-        children: [
-          TableRow(children: [
-            if (head) cell(const Text('Digit', style: bold)),
-            for (final n in numbers) cell(Text(n, style: bold)),
-          ]),
-          TableRow(children: [
-            if (head) cell(const Text('Point', style: bold)),
-            for (final n in numbers)
-              cell(FittedBox(
-                child: SkBadge(
-                  fmtNum(_points[n] ?? 0),
-                  (_points[n] ?? 0) > 0 ? AppColors.success : AppColors.danger,
-                ),
-              )),
-          ]),
-        ],
+      child: FractionallySizedBox(
+        widthFactor: used / cells,
+        alignment: Alignment.centerLeft,
+        child: Table(
+          border: TableBorder(
+            top: line,
+            bottom: line,
+            right: line,
+            left: head ? line : BorderSide.none,
+            horizontalInside: line,
+            verticalInside: line,
+          ),
+          columnWidths: head ? const {0: FlexColumnWidth(2)} : null,
+          children: [
+            TableRow(children: [
+              if (head) cell(const Text('Digit', style: bold)),
+              for (final n in numbers) cell(Text(n, style: bold)),
+            ]),
+            TableRow(children: [
+              if (head) cell(const Text('Point', style: bold)),
+              for (final n in numbers)
+                cell(Container(
+                  height: 17,
+                  constraints: const BoxConstraints(minWidth: 16.5),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: (_points[n] ?? 0) > 0 ? AppColors.success : AppColors.danger,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                      fmtNum(_points[n] ?? 0),
+                      maxLines: 1,
+                      style:
+                          const TextStyle(fontSize: 11, height: 1.2, fontWeight: FontWeight.w600, color: Colors.white),
+                    ),
+                  ),
+                )),
+            ]),
+          ],
+        ),
       ),
     );
   }

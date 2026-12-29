@@ -155,7 +155,9 @@ class _BidHistoryCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${item['market_name'] ?? ''} (${item['session'] ?? ''})',
+                  item['session'] == 'full'
+                      ? '${item['market_name'] ?? ''}'
+                      : '${item['market_name'] ?? ''} (${item['session'] ?? ''})',
                   style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                 ),
                 const SizedBox(height: 4),

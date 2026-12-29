@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/admin_api.dart';
@@ -24,18 +26,11 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   bool _loading = true;
   int _page = 1;
   int _total = 0;
+  int _request = 0;
   late String _filter;
   List<Map<String, dynamic>> _users = [];
 
-  static const _filters = [
-    ('all', 'All Users'),
-    ('approved', 'Approved'),
-    ('unapproved', 'Unapproved'),
-    ('today_reg', 'Today Reg'),
-    ('today_new_deposit', 'Today New Deposit'),
-    ('players_today', 'Players Today'),
-    ('login_today', 'Login Today'),
-  ];
+  Timer? _debounce;
 
   @override
   void initState() {
@@ -56,11 +51,13 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    final request = ++_request;
     setState(() => _loading = true);
     try {
       final data = await AdminApi.instance.get('/admin/users', query: {
@@ -69,7 +66,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         'page': '$_page',
         'limit': '25',
       });
-      if (data is Map && mounted) {
+      // A slower, older search must not replace a newer one.
+      if (data is Map && mounted && request == _request) {
         setState(() {
           _total = int.tryParse('${data['total'] ?? 0}') ?? 0;
           _users = ((data['items'] as List?) ?? []).cast<Map<String, dynamic>>();
@@ -78,7 +76,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     } catch (e) {
       _toast('$e');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _request) setState(() => _loading = false);
     }
   }
 
@@ -116,63 +114,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     _toast('Exported ${_users.length} users to CSV');
   }
 
-  Future<void> _openAdjustDialog(Map<String, dynamic> user) async {
-    final amtCtrl = TextEditingController();
-    final remarkCtrl = TextEditingController(text: 'Admin manual adjustment');
-    String direction = 'credit';
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text('${user['name']} (₹${fmtNum(user['wallet_balance'])})'),
-          content: SizedBox(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SkField(
-                  'Type',
-                  SkSelect<String>(
-                    value: direction,
-                    items: const [('credit', 'Credit (+)'), ('debit', 'Debit (-)')],
-                    onChanged: (v) => setDlg(() => direction = v ?? 'credit'),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SkField('Amount (₹)', SkInput(amtCtrl, hint: 'Enter amount', number: true)),
-                const SizedBox(height: 16),
-                SkField('Remark', SkInput(remarkCtrl)),
-              ],
-            ),
-          ),
-          actions: [
-            SkButton('Close', color: AppColors.textMuted, onPressed: () => Navigator.of(ctx).pop()),
-            ElevatedButton(
-              onPressed: () async {
-                final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-                if (amt <= 0) return;
-                Navigator.of(ctx).pop();
-                try {
-                  await AdminApi.instance.post('/admin/users/${user['id']}/adjust-balance', {
-                    'direction': direction,
-                    'amount': amt,
-                    'remark': remarkCtrl.text.trim(),
-                  });
-                  _toast('Balance updated');
-                  _load();
-                } catch (e) {
-                  _toast('$e');
-                }
-              },
-              child: const Text('Submit'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void _toast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -185,7 +126,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final lastPage = (_total / 25).ceil().clamp(1, 1 << 30);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -195,80 +135,35 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
           trailing: SkButton('Download Excel', onPressed: _exportCsv),
         ),
         SkCard(
+          bottom: 22,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  alignment: WrapAlignment.spaceBetween,
-                  children: [
-                    SizedBox(
-                      width: 200,
-                      child: SkSelect<String>(
-                        value: _filter,
-                        items: _filters,
-                        onChanged: (v) {
-                          _filter = v ?? 'all';
-                          _goTo(1);
-                        },
-                      ),
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('Search:', style: TextStyle(fontSize: 13)),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          width: 180,
-                          child: SkInput(_searchController, hint: 'Name or mobile', onSubmitted: (_) => _goTo(1)),
-                        ),
-                        const SizedBox(width: 6),
-                        SkButton('Find', onPressed: () => _goTo(1)),
-                      ],
-                    ),
-                  ],
+              Align(
+                alignment: isPhone(context) ? Alignment.center : Alignment.centerRight,
+                child: SkTableSearch(
+                  _searchController,
+                  onChanged: (_) {
+                    _debounce?.cancel();
+                    _debounce = Timer(const Duration(milliseconds: 400), () => _goTo(1));
+                  },
                 ),
               ),
-              const SizedBox(height: 16),
-              if (_loading)
-                const Center(child: Padding(padding: EdgeInsets.all(30), child: CircularProgressIndicator()))
-              else
-                SkTable(
-                  minWidth: 680,
+              const SizedBox(height: 14.5),
+              // Keep the rows on screen while the next page or search loads.
+              Opacity(
+                opacity: _loading ? 0.5 : 1,
+                child: SkTable(
+                  minWidth: 760,
                   striped: false,
+                  sortable: true,
                   headers: const ['#', 'User Name', 'Mobile', 'Date', 'Balance', 'Bet', 'Status', 'Action'],
-                  empty: 'No users found',
+                  empty: _loading ? 'Loading...' : 'No data available in table',
                   rows: [for (final (i, u) in _users.indexed) _row(i, u)],
                 ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text('Showing ${_users.length} of $_total users', style: const TextStyle(fontSize: 13)),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SkButton('Previous',
-                            outline: true, onPressed: _page > 1 && !_loading ? () => _goTo(_page - 1) : null),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text('$_page / $lastPage', style: const TextStyle(fontSize: 13)),
-                        ),
-                        SkButton('Next',
-                            outline: true, onPressed: _page < lastPage && !_loading ? () => _goTo(_page + 1) : null),
-                      ],
-                    ),
-                  ],
-                ),
               ),
+              const SizedBox(height: 9),
+              SkPager(page: _page, pageSize: 25, total: _total, onPage: _goTo),
             ],
           ),
         ),
@@ -284,34 +179,28 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       '${(_page - 1) * 25 + i + 1}',
       SkLink('${u['name'] ?? ''}', onTap: open),
       SkMobile('${u['mobile'] ?? ''}'),
-      fmtDay(u['created_at']),
-      Text(fmtNum(u['wallet_balance']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      SkCell.text(fmtDayCell(context, u['created_at']), u['created_at']),
+      SkCell(
+        Text(fmtNum(u['wallet_balance']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+        u['wallet_balance'],
+      ),
       _toggleButton(on('can_bet'), () => _toggle(id, 'can_bet')),
       _toggleButton(on('is_active'), () => _toggle(id, 'is_active')),
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _action('View User Details', Bx.eye, AppColors.primary, open),
-          const SizedBox(width: 10),
-          _action('Adjust Balance', Bx.wallet, AppColors.success, () => _openAdjustDialog(u)),
-        ],
+      Tooltip(
+        message: 'View User Details',
+        child: InkWell(onTap: open, child: const Icon(Bx.eye, size: 19, color: AppColors.primary)),
       ),
     ];
   }
 
-  Widget _action(String tip, IconData icon, Color color, VoidCallback? onTap) => Tooltip(
-        message: tip,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(3), child: Icon(icon, size: 19, color: color)),
+  SkCell _toggleButton(bool active, VoidCallback onTap) => SkCell(
+        SkButton(
+          active ? 'Yes' : 'No',
+          size: SkSize.tiny,
+          outline: true,
+          color: active ? AppColors.success : AppColors.danger,
+          onPressed: onTap,
         ),
-      );
-
-  Widget _toggleButton(bool active, VoidCallback onTap) => SkButton(
         active ? 'Yes' : 'No',
-        small: true,
-        outline: true,
-        color: active ? AppColors.success : AppColors.danger,
-        onPressed: onTap,
       );
 }

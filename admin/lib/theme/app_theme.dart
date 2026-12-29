@@ -12,9 +12,11 @@ class AppColors {
 
   static const Color primary = Color(0xFF556EE6);
   static const Color primaryHover = Color(0xFF3452E1);
-  static const Color softPrimary = Color(0xFFD4DBF9);
+  static const Color softPrimary = Color(0xFFD5DBFB);
   static const Color danger = Color(0xFFF46A6A);
   static const Color success = Color(0xFF34C38F);
+  static const Color creditGreen = Color(0xFF14C755);
+  static const Color debitRed = Color(0xFFFF0000);
   static const Color profitGreen = Color(0xFF008000);
   static const Color whatsappGreen = Color(0xFF04AA6D);
 

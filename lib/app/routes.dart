@@ -22,6 +22,7 @@ import '../screens/profile_screen.dart';
 import '../screens/refer_screen.dart';
 import '../screens/register_screen.dart';
 import '../screens/select_market_screen.dart';
+import '../screens/side_games_screen.dart';
 import '../screens/splash_screen.dart';
 import '../screens/withdraw_screen.dart';
 
@@ -52,6 +53,9 @@ class Routes {
   static const profile = '/profile';
   static const contactUs = '/contact-us';
   static const refer = '/refer';
+
+  /// Starline or Galidesawar games; the argument is the category.
+  static const sideGames = '/side-games';
 }
 
 class AppPages {
@@ -86,5 +90,6 @@ class AppPages {
     GetPage(name: Routes.profile, page: () => const ProfileScreen()),
     GetPage(name: Routes.contactUs, page: () => const ContactUsScreen()),
     GetPage(name: Routes.refer, page: () => const ReferScreen()),
+    GetPage(name: Routes.sideGames, page: () => const SideGamesScreen()),
   ];
 }

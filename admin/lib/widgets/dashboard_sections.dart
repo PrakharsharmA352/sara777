@@ -23,7 +23,9 @@ class _SingleAnkFilterCardState extends State<SingleAnkFilterCard> {
 
   @override
   Widget build(BuildContext context) {
-    return SkCard(
+    return SkCard.filter(
+      titleGap: 24,
+      bottom: 36,
       title: 'Total Bids On Single Ank Of Date ${fmtDay(isoToday())}',
       child: SkGrid(cols: [
         SkCol(
@@ -74,7 +76,9 @@ class _GameReportFilterCardState extends State<GameReportFilterCard> {
 
   @override
   Widget build(BuildContext context) {
-    return SkCard(
+    return SkCard.filter(
+      titleGap: 24,
+      bottom: 36,
       title: 'Game Report',
       child: SkGrid(cols: [
         SkCol(4, SkField('Date', SkDate(value: _date, onChanged: (v) => setState(() => _date = v)))),
@@ -128,36 +132,36 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SkCard(
+    return Container(
+      decoration: skoteCardDecoration(),
+      padding: const EdgeInsets.fromLTRB(8, 20, 8, 24),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          LayoutBuilder(
-            builder: (context, c) => c.maxWidth < 640
-                ? Column(children: [_buildGameSummary(), const SizedBox(height: 12), _buildWalletSummary()])
-                : Row(children: [
-                    Expanded(child: _buildGameSummary()),
-                    Expanded(child: _buildWalletSummary()),
-                  ]),
-          ),
-          const SizedBox(height: 32),
-          const SkCardTitle('Fund Request Auto Deposit History'),
-          const SizedBox(height: 12),
-          SkTable(
-            headers: const ['#', 'User Name', 'Mobile', 'Amount', 'Date', 'Status'],
-            minWidth: 620,
-            empty: 'No deposits yet',
-            rows: [
-              for (final (i, r) in recentDeposits.indexed)
-                [
-                  '${i + 1}',
-                  SkLink('${r['user_name'] ?? ''}', onTap: _userTap(r)),
-                  SkMobile('${r['mobile'] ?? ''}'),
-                  fmtNum(r['amount']),
-                  fmtDateTime(r['created_at']),
-                  SkBadge.request(r['status'] ?? 'pending'),
-                ],
-            ],
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: _buildGameSummary()),
+            Expanded(child: _buildWalletSummary()),
+          ]),
+          const SizedBox(height: 20),
+          SkCard(
+            inset: 4,
+            title: 'Fund Request Auto Deposit History',
+            titleGap: 16.5,
+            bottom: 36,
+            child: SkTable(
+              headers: const ['#', 'User Name', 'Mobile', 'Amount', 'Date', 'Status'],
+              empty: 'No deposits yet',
+              rows: [
+                for (final (i, r) in recentDeposits.indexed)
+                  [
+                    '${i + 1}',
+                    SkLink('${r['user_name'] ?? ''}', onTap: _userTap(r)),
+                    SkMobile('${r['mobile'] ?? ''}'),
+                    fmtNum(r['amount']),
+                    fmtDateTime(r['created_at']),
+                    SkBadge.request(r['status'] ?? 'pending', darkText: true),
+                  ],
+              ],
+            ),
           ),
         ],
       ),
@@ -172,8 +176,7 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
   String? get _day => selectedDate.isEmpty ? null : selectedDate;
 
   Widget _buildGameSummary() => Column(children: [
-        _row('Total Bid Amount', summary['total_bid_amount'],
-            onView: () => onNavigate('User Bid History', date: _day)),
+        _row('Total Bid Amount', summary['total_bid_amount'], onView: () => onNavigate('User Bid History', date: _day)),
         _row('Total Winning Amount', summary['total_winning_amount'],
             onView: () => onNavigate('Winning Report', date: _day)),
         _row('Total Profit Amount', summary['total_profit_amount'], highlight: true),
@@ -191,24 +194,64 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
   Widget _row(String label, Object? value, {VoidCallback? onView, bool highlight = false}) {
     // A loss must not be painted in the green profit colour.
     final loss = highlight && (num.tryParse('${value ?? 0}') ?? 0) < 0;
-    final style = TextStyle(fontSize: 13, color: highlight ? Colors.white : AppColors.textDark);
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(
-        color: highlight ? (loss ? AppColors.danger : AppColors.profitGreen) : Colors.white,
-        border: Border.all(color: highlight ? Colors.transparent : AppColors.tableBorder),
-      ),
-      child: Row(
-        children: [
-          Expanded(flex: 5, child: Text(label, style: style)),
-          Expanded(flex: 3, child: Text('${fmtNum(value)} ₹', style: style)),
-          SizedBox(
-            width: 56,
-            child: onView == null ? null : SkButton('View', small: true, onPressed: onView),
-          ),
-        ],
-      ),
+    final style = TextStyle(
+      fontSize: 13,
+      height: 1.5,
+      fontWeight: highlight ? FontWeight.w500 : FontWeight.w400,
+      color: highlight ? Colors.white : AppColors.textDark,
     );
+    final box = BoxDecoration(
+      color: highlight ? (loss ? AppColors.danger : AppColors.profitGreen) : Colors.white,
+      border: Border.all(color: highlight ? Colors.transparent : AppColors.tableBorder),
+    );
+    return LayoutBuilder(builder: (context, c) {
+      if (isPhone(context)) {
+        // Half the screen each: the label beside the amount, with View under it.
+        return Container(
+          constraints: const BoxConstraints(minHeight: 80),
+          padding: const EdgeInsets.fromLTRB(12, 9.5, 10, 9.5),
+          decoration: box,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Text(label, style: style)),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 56,
+                child: Column(children: [
+                  Text('${fmtNum(value)} ₹', textAlign: TextAlign.center, style: style),
+                  if (onView != null) SkButton('View', size: SkSize.small, block: true, onPressed: onView),
+                ]),
+              ),
+            ],
+          ),
+        );
+      }
+      return Container(
+        height: 48.4,
+        padding: EdgeInsets.only(left: highlight ? 25 : 22, right: 22),
+        decoration: box,
+        child: Row(
+          crossAxisAlignment: highlight ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: (c.maxWidth - 22) * (highlight ? 0.494 : 7 / 12),
+              child: Padding(padding: EdgeInsets.only(top: highlight ? 0 : 9.5), child: Text(label, style: style)),
+            ),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(top: highlight ? 0 : 9.5),
+                child: Text('${fmtNum(value)} ₹', style: style),
+              ),
+            ),
+            if (onView != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: SizedBox(width: 54, child: SkButton('View', size: SkSize.small, block: true, onPressed: onView)),
+              ),
+          ],
+        ),
+      );
+    });
   }
 }

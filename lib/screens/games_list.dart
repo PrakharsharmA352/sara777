@@ -92,7 +92,7 @@ class _GamesListState extends State<GamesList> {
                 itemCount: list.length,
                 itemBuilder: (context, index) => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: _MarketCard(market: list[index]),
+                  child: MarketCard(market: list[index]),
                 ),
               );
             }),
@@ -130,6 +130,26 @@ class _HomeActionsRow extends StatelessWidget {
                   icon: Icons.account_balance_outlined,
                   label: 'withdraw'.tr,
                   onTap: () => Get.toNamed(Routes.withdraw),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _HomePillButton(
+                  icon: Icons.star_border_rounded,
+                  label: 'starline'.tr,
+                  onTap: () => Get.toNamed(Routes.sideGames, arguments: 'starline'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _HomePillButton(
+                  icon: Icons.casino_outlined,
+                  label: 'galidesawar'.tr,
+                  onTap: () => Get.toNamed(Routes.sideGames, arguments: 'gali'),
                 ),
               ),
             ],
@@ -307,10 +327,13 @@ class _WelcomeBannerState extends State<_WelcomeBanner>
   }
 }
 
-class _MarketCard extends StatelessWidget {
+class MarketCard extends StatelessWidget {
   final Map<String, dynamic> market;
 
-  const _MarketCard({required this.market});
+  /// 'main', or 'starline' / 'gali' games, which have one result and one closing time.
+  final String category;
+
+  const MarketCard({super.key, required this.market, this.category = 'main'});
 
   @override
   Widget build(BuildContext context) {
@@ -322,6 +345,7 @@ class _MarketCard extends StatelessWidget {
     final isOpen = market['is_open_for_betting'] == true;
     final openSessionOpen = market['open_session_open'] != false;
     final closeSessionOpen = market['close_session_open'] != false;
+    final side = category != 'main';
 
     return GestureDetector(
       onTap: () {
@@ -342,7 +366,7 @@ class _MarketCard extends StatelessWidget {
                 ],
               ),
               content: Text(
-                '$name\n\n${'market_closed_msg'.tr}\n($openTime - $closeTime)',
+                '$name\n\n${'market_closed_msg'.tr}\n(${side ? '${'bids_close_at'.tr} $openTime' : '$openTime - $closeTime'})',
                 style: const TextStyle(fontSize: 14, color: AppColors.text),
               ),
               actions: [
@@ -362,6 +386,8 @@ class _MarketCard extends StatelessWidget {
             'market': name,
             'openSessionOpen': openSessionOpen,
             'closeSessionOpen': closeSessionOpen,
+            'category': category,
+            'drawDate': '${market['draw_date'] ?? ''}',
           },
         );
       },
@@ -393,8 +419,12 @@ class _MarketCard extends StatelessWidget {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(width: 87, child: _BidInfo(title: 'open_bids'.tr, time: openTime)),
-                      _BidInfo(title: 'close_bids'.tr, time: closeTime),
+                      if (side)
+                        _BidInfo(title: 'bids_close_at'.tr, time: openTime)
+                      else ...[
+                        SizedBox(width: 87, child: _BidInfo(title: 'open_bids'.tr, time: openTime)),
+                        _BidInfo(title: 'close_bids'.tr, time: closeTime),
+                      ],
                     ],
                   ),
                 ],

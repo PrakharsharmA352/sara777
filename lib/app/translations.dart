@@ -5,6 +5,9 @@ class AppTranslations extends Translations {
   @override
   Map<String, Map<String, String>> get keys => {
         'en_US': {
+          'galidesawar': 'Galidesawar',
+          'bids_close_at': 'Bids close at',
+          'min_bid_is': 'Minimum bid',
           'choose_language_title': 'Choose your\nlanguage',
           'choose_language_sub': 'You can change this anytime from settings.',
           'continue': 'Continue',
@@ -191,6 +194,9 @@ class AppTranslations extends Translations {
           'referral_optional': 'Referral Code (Optional)',
         },
         'hi_IN': {
+          'galidesawar': 'गली दिसावर',
+          'bids_close_at': 'बिड बंद होगी',
+          'min_bid_is': 'न्यूनतम बिड',
           'choose_language_title': 'अपनी भाषा\nचुनें',
           'choose_language_sub': 'आप इसे कभी भी सेटिंग्स से बदल सकते हैं।',
           'continue': 'आगे बढ़ें',
@@ -377,6 +383,9 @@ class AppTranslations extends Translations {
           'referral_optional': 'रेफरल कोड (वैकल्पिक)',
         },
         'bn_IN': {
+          'galidesawar': 'গলি দিসাওয়ার',
+          'bids_close_at': 'বিড বন্ধ হবে',
+          'min_bid_is': 'সর্বনিম্ন বিড',
           'choose_language_title': 'আপনার ভাষা\nনির্বাচন করুন',
           'choose_language_sub': 'আপনি যেকোনো সময় সেটিংস থেকে এটি পরিবর্তন করতে পারেন।',
           'continue': 'চালিয়ে যান',
@@ -563,6 +572,9 @@ class AppTranslations extends Translations {
           'referral_optional': 'রেফারেল কোড (ঐচ্ছিক)',
         },
         'kn_IN': {
+          'galidesawar': 'ಗಲಿ ದಿಸಾವರ್',
+          'bids_close_at': 'ಬಿಡ್ ಮುಚ್ಚುವ ಸಮಯ',
+          'min_bid_is': 'ಕನಿಷ್ಠ ಬಿಡ್',
           'choose_language_title': 'ನಿಮ್ಮ ಭಾಷೆಯನ್ನು\nಆಯ್ಕೆಮಾಡಿ',
           'choose_language_sub': 'ನೀವು ಇದನ್ನು ಯಾವಾಗ ಬೇಕಾದರೂ ಸೆಟ್ಟಿಂಗ್‌ಗಳಿಂದ ಬದಲಾಯಿಸಬಹುದು.',
           'continue': 'ಮುಂದುವರಿಸಿ',
@@ -749,6 +761,9 @@ class AppTranslations extends Translations {
           'referral_optional': 'ರೆಫರಲ್ ಕೋಡ್ (ಐಚ್ಛಿಕ)',
         },
         'te_IN': {
+          'galidesawar': 'గలి దిసావర్',
+          'bids_close_at': 'బిడ్ ముగిసే సమయం',
+          'min_bid_is': 'కనీస బిడ్',
           'choose_language_title': 'మీ భాషను\nఎంచుకోండి',
           'choose_language_sub': 'మీరు దీన్ని ఎప్పుడైనా సెట్టింగ్‌ల నుండి మార్చవచ్చు.',
           'continue': 'కొనసాగండి',
@@ -935,6 +950,9 @@ class AppTranslations extends Translations {
           'referral_optional': 'రిఫరల్ కోడ్ (ఐచ్ఛికం)',
         },
         'gu_IN': {
+          'galidesawar': 'ગલી દિસાવર',
+          'bids_close_at': 'બિડ બંધ થશે',
+          'min_bid_is': 'ન્યૂનતમ બિડ',
           'choose_language_title': 'તમારી ભાષા\nપસંદ કરો',
           'choose_language_sub': 'તમે તેને ગમે ત્યારે સેટિંગ્સમાંથી બદલી શકો છો.',
           'continue': 'આગળ વધો',
@@ -1121,6 +1139,9 @@ class AppTranslations extends Translations {
           'referral_optional': 'રેફરલ કોડ (વૈકલ્પિક)',
         },
         'mr_IN': {
+          'galidesawar': 'गली दिसावर',
+          'bids_close_at': 'बिड बंद होण्याची वेळ',
+          'min_bid_is': 'किमान बिड',
           'choose_language_title': 'तुमची भाषा\nनिवडा',
           'choose_language_sub': 'तुम्ही हे कधीही सेटिंग्जमधून बदलू शकता.',
           'continue': 'पुढे जा',
@@ -1307,6 +1328,9 @@ class AppTranslations extends Translations {
           'referral_optional': 'रेफरल कोड (ऐच्छिक)',
         },
         'ta_IN': {
+          'galidesawar': 'கலி திசாவர்',
+          'bids_close_at': 'பிட் முடியும் நேரம்',
+          'min_bid_is': 'குறைந்தபட்ச பிட்',
           'choose_language_title': 'உங்கள் மொழியைத்\nதேர்ந்தெடுக்கவும்',
           'choose_language_sub': 'இதை எப்போது வேண்டுமானாலும் அமைப்புகளில் மாற்றலாம்.',
           'continue': 'தொடரவும்',

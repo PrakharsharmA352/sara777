@@ -19,8 +19,7 @@ class AdminApi {
   static final AdminApi instance = AdminApi._();
 
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
-  static String get baseUrl =>
-      _envBaseUrl.isNotEmpty ? _envBaseUrl : 'https://sara777.work/api/v1';
+  static String get baseUrl => _envBaseUrl.isNotEmpty ? _envBaseUrl : 'https://sara777.work/api/v1';
   static const _kToken = 'sara777_admin_token';
   static const _kAdminName = 'sara777_admin_name';
 
@@ -65,9 +64,7 @@ class AdminApi {
   }
 
   Future<dynamic> get(String path, {Map<String, String>? query}) async {
-    final res = await http
-        .get(_uri(path, query), headers: _headers())
-        .timeout(const Duration(seconds: 20));
+    final res = await http.get(_uri(path, query), headers: _headers()).timeout(const Duration(seconds: 20));
     return _parse(res);
   }
 
@@ -91,6 +88,31 @@ class AdminApi {
         .timeout(const Duration(seconds: 20));
     return _parse(res);
   }
+
+  Future<dynamic> delete(String path) async {
+    final res = await http.delete(_uri(path), headers: _headers()).timeout(const Duration(seconds: 20));
+    return _parse(res);
+  }
+
+  /// Sends one file as a multipart form.
+  Future<dynamic> upload(
+    String path, {
+    required String field,
+    required String filename,
+    required List<int> bytes,
+    Map<String, String> fields = const {},
+  }) async {
+    final req = http.MultipartRequest('POST', _uri(path))
+      ..headers.addAll(_headers()..remove('Content-Type'))
+      ..fields.addAll(fields)
+      ..files.add(http.MultipartFile.fromBytes(field, bytes, filename: filename));
+    final res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+    if (res.statusCode == 413) throw const AdminApiException('Image is too large', 413);
+    return _parse(res);
+  }
+
+  /// Full address of a file the API returned as a path.
+  static String fileUrl(String path) => path.startsWith('/') ? '$baseUrl$path' : path;
 
   dynamic _parse(http.Response res) {
     Map<String, dynamic> decoded;

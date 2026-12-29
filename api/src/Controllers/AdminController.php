@@ -5,11 +5,16 @@ namespace App\Controllers;
 
 use App\Config\Database;
 use App\Core\GameSettlementHelper;
+use App\Core\HindiNames;
 use App\Core\LedgerService;
 use App\Core\MarketScheduleHelper;
+use App\Core\PasswordVault;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\SattaSyncService;
+use App\Core\Schema;
+use App\Core\Settings;
+use App\Core\SideGames;
 use Throwable;
 
 final class AdminController
@@ -21,10 +26,11 @@ final class AdminController
         $marketId = $req->queryInt('market_id', 0);
         $session = strtolower($req->query('session', 'open'));
 
+        $live = Schema::has('users.deleted_at') ? 'deleted_at IS NULL' : '1 = 1';
         $kpis = [
-            'users' => (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn(),
-            'approved_users' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE is_active = 1')->fetchColumn(),
-            'unapproved_users' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE is_active = 0')->fetchColumn(),
+            'users' => (int) $pdo->query("SELECT COUNT(*) FROM users WHERE $live")->fetchColumn(),
+            'approved_users' => (int) $pdo->query("SELECT COUNT(*) FROM users WHERE is_active = 1 AND $live")->fetchColumn(),
+            'unapproved_users' => (int) $pdo->query("SELECT COUNT(*) FROM users WHERE is_active = 0 AND $live")->fetchColumn(),
             'today_registration' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE DATE(created_at) = CURDATE()')->fetchColumn(),
             'today_new_users_deposit' => (int) $pdo->query(
                 'SELECT COUNT(DISTINCT w.user_id) FROM wallet_requests w
@@ -96,10 +102,10 @@ final class AdminController
              ORDER BY w.id DESC LIMIT 20'
         )->fetchAll();
 
-        $markets = $pdo->query('SELECT id, name, open_time, close_time, is_active FROM markets ORDER BY open_time ASC, sort_order ASC, id ASC')->fetchAll();
+        $markets = $pdo->query('SELECT * FROM markets ORDER BY open_time ASC, sort_order ASC, id ASC')->fetchAll();
         $markets = array_values(array_filter(
             $markets,
-            static fn(array $m): bool => MarketScheduleHelper::isAllowedMarket((string) ($m['name'] ?? ''))
+            MarketScheduleHelper::isListed(...)
         ));
 
         Response::ok([
@@ -134,7 +140,7 @@ final class AdminController
         $yesterday = $now->modify('-1 day')->format('Y-m-d');
 
         $markets = $pdo->query(
-            'SELECT id, name, open_time, close_time, is_active FROM markets WHERE is_active = 1 ORDER BY open_time ASC, id ASC'
+            'SELECT * FROM markets WHERE is_active = 1 ORDER BY open_time ASC, id ASC'
         )->fetchAll();
 
         $rSt = $pdo->prepare(
@@ -166,6 +172,9 @@ final class AdminController
 
         $overdue = [];
         foreach ($markets as $m) {
+            if (($m['category'] ?? 'main') !== 'main' || !empty($m['deleted_at'])) {
+                continue;
+            }
             $mid = (int) $m['id'];
             $openTime = (string) $m['open_time'];
             $closeTime = (string) $m['close_time'];
@@ -194,6 +203,9 @@ final class AdminController
 
             foreach ($datesToCheck as $chk) {
                 $d = $chk['date'];
+                if (!MarketScheduleHelper::playsOn($m, $d)) {
+                    continue;
+                }
                 $res = $resultMap["$mid:$d"] ?? null;
                 $openMissing = empty($res['open_panna']);
                 $closeMissing = empty($res['close_panna']);
@@ -262,7 +274,7 @@ final class AdminController
         $limit = min(100, max(10, $req->queryInt('limit', 25)));
         $offset = ($page - 1) * $limit;
 
-        $conds = [];
+        $conds = Schema::has('users.deleted_at') ? ['u.deleted_at IS NULL'] : [];
         $args = [];
         if ($q !== '') {
             $conds[] = '(u.name LIKE ? OR u.mobile LIKE ?)';
@@ -332,6 +344,12 @@ final class AdminController
         $user = $uSt->fetch();
         if (!$user) {
             Response::error('User not found', 404);
+        }
+        $user['password'] = null;
+        if (Schema::has('users.password_view')) {
+            $pSt = $pdo->prepare('SELECT password_view FROM users WHERE id = ?');
+            $pSt->execute([$userId]);
+            $user['password'] = PasswordVault::read($userId, $pSt->fetchColumn() ?: null);
         }
 
         $bSt = $pdo->prepare('SELECT * FROM user_bank_accounts WHERE user_id = ? LIMIT 1');
@@ -436,6 +454,7 @@ final class AdminController
         if ($st->rowCount() === 0) {
             Response::error('User not found or password unchanged', 404);
         }
+        PasswordVault::save($userId, $newPass);
         Response::ok(null, 'User password updated');
     }
 
@@ -513,9 +532,12 @@ final class AdminController
 
         $pdo = Database::pdo();
         $rows = $pdo->query('SELECT * FROM markets ORDER BY open_time ASC, sort_order ASC, id ASC')->fetchAll();
+        $category = self::category($req->query('category'));
         $rows = array_values(array_filter(
             $rows,
-            static fn(array $m): bool => MarketScheduleHelper::isAllowedMarket((string) ($m['name'] ?? ''))
+            static fn(array $m): bool => $category === 'main'
+                ? MarketScheduleHelper::isListed($m)
+                : ($m['category'] ?? 'main') === $category && empty($m['deleted_at'])
         ));
         $rSt = $pdo->prepare('SELECT market_id, result_date, open_panna, open_digit, close_digit, close_panna FROM market_results WHERE result_date IN (?, ?)');
         $rSt->execute([$today, $yesterday]);
@@ -533,8 +555,12 @@ final class AdminController
             $cd = $resRow['close_digit'] ?? '*';
             $cp = $resRow['close_panna'] ?? '***';
             $row['result_display'] = "$op - $od$cd - $cp";
+            if ($category !== 'main') {
+                $row['result_display'] = SideGames::display($category, $resultMap[$row['id'] . ':' . $today] ?? null);
+            }
             $row['is_open_for_betting'] = $status['is_open_for_betting'];
             $row['status_label'] = $status['status_label'];
+            $row['name_hindi'] = ($row['name_hindi'] ?? '') ?: HindiNames::for((string) $row['name']);
         }
         unset($row);
 
@@ -549,53 +575,83 @@ final class AdminController
         $openTime = $req->str('open_time');
         $closeTime = $req->str('close_time');
         $isActive = isset($body['is_active']) ? ((bool) $body['is_active'] ? 1 : 0) : 1;
-        $sortOrder = (int) ($body['sort_order'] ?? 0);
+        $hindi = $req->str('name_hindi');
 
         if ($name === '' || $openTime === '' || $closeTime === '') {
             Response::error('name, open_time, and close_time are required', 422);
         }
 
+        if (mb_strlen($name) > 80 || mb_strlen($hindi) > 120) {
+            Response::error('Game name is too long', 422);
+        }
+
         $pdo = Database::pdo();
+        $more = Schema::hasGameColumns();
+        $category = self::category($req->str('category'));
+        if ($category !== 'main' && !$more) {
+            Response::error('The database could not be updated for this game type', 500);
+        }
+
+        // Names are unique, and a deleted game keeps its row for old bids, so adding it again brings it back.
+        $dup = $pdo->prepare('SELECT * FROM markets WHERE name = ? AND id != ? LIMIT 1');
+        $dup->execute([$name, $id]);
+        $same = $dup->fetch();
+        if ($same) {
+            if ($id > 0 || empty($same['deleted_at'])) {
+                Response::error('A game with this name already exists', 422);
+            }
+            $id = (int) $same['id'];
+            $pdo->prepare('UPDATE markets SET deleted_at = NULL, betting_on = 1 WHERE id = ?')->execute([$id]);
+        }
+
+        $isNew = $id === 0;
         if ($id > 0) {
+            $pdo->prepare('UPDATE markets SET name = ?, open_time = ?, close_time = ?, is_active = ? WHERE id = ?')
+                ->execute([$name, $openTime, $closeTime, $isActive, $id]);
+        } else {
+            // Games are listed by opening time; sort_order only separates equal times.
             $pdo->prepare(
-                'UPDATE markets SET name = ?, open_time = ?, close_time = ?, is_active = ?, sort_order = ? WHERE id = ?'
-            )->execute([$name, $openTime, $closeTime, $isActive, $sortOrder, $id]);
-            Response::ok(['id' => $id], 'Market updated');
+                'INSERT INTO markets (name, open_time, close_time, is_active, sort_order)
+                 SELECT ?, ?, ?, ?, COALESCE(MAX(sort_order), 0) + 1 FROM markets'
+            )->execute([$name, $openTime, $closeTime, $isActive]);
+            $id = (int) $pdo->lastInsertId();
         }
-
-        $pdo->prepare(
-            'INSERT INTO markets (name, open_time, close_time, is_active, sort_order) VALUES (?, ?, ?, ?, ?)'
-        )->execute([$name, $openTime, $closeTime, $isActive, $sortOrder]);
-        Response::ok(['id' => (int) $pdo->lastInsertId()], 'Market created', 201);
-    }
-
-    public function updateRate(Request $req): never
-    {
-        $modeKey = $req->str('mode_key');
-        $minBid = round((float) ($req->body()['min_bid'] ?? 10), 2);
-        $payout = round((float) ($req->body()['payout_amount'] ?? 0), 2);
-
-        if ($modeKey === '' || $payout <= 0) {
-            Response::error('mode_key and positive payout_amount are required', 422);
+        if ($more) {
+            // is_custom lists a game whose name is not one the live results know.
+            $set = ['is_custom' => 1];
+            if ($isNew || $same) {
+                $set['category'] = $category;
+            }
+            foreach (['open_saturday', 'open_sunday'] as $day) {
+                if (isset($body[$day])) {
+                    $set[$day] = $body[$day] ? 1 : 0;
+                }
+            }
+            $pdo->prepare('UPDATE markets SET ' . implode(' = ?, ', array_keys($set)) . ' = ? WHERE id = ?')
+                ->execute([...array_values($set), $id]);
         }
-
-        $st = Database::pdo()->prepare('UPDATE game_rates SET min_bid = ?, payout_amount = ? WHERE mode_key = ?');
-        $st->execute([$minBid, $payout, $modeKey]);
-        Response::ok(null, 'Rate updated');
+        if (isset($body['name_hindi']) && Schema::has('markets.name_hindi')) {
+            $pdo->prepare('UPDATE markets SET name_hindi = ? WHERE id = ?')->execute([$hindi !== '' ? $hindi : null, $id]);
+        }
+        Response::ok(['id' => $id], 'Game saved');
     }
 
     public function results(Request $req): never
     {
         $date = $req->query('date', date('Y-m-d'));
         $st = Database::pdo()->prepare(
-            'SELECT r.*, m.name AS market_name
+            'SELECT m.*, r.*, m.name AS market_name
              FROM market_results r
              INNER JOIN markets m ON m.id = r.market_id
              WHERE r.result_date = ?
              ORDER BY r.id DESC'
         );
         $st->execute([$date]);
-        Response::ok($st->fetchAll());
+        $category = self::category($req->query('category'));
+        Response::ok(array_values(array_filter(
+            $st->fetchAll(),
+            static fn(array $r): bool => ($r['category'] ?? 'main') === $category
+        )));
     }
 
     public function declareResult(Request $req): never
@@ -636,7 +692,8 @@ final class AdminController
         $resultDate = $req->str('result_date', date('Y-m-d'));
         $session = strtolower($req->str('session', 'open'));
 
-        if ($marketId <= 0 || !in_array($session, ['open', 'close'], true)) {
+        // "all" returns the money of every bid and leaves the declared result as it is.
+        if ($marketId <= 0 || !in_array($session, ['open', 'close', 'all'], true)) {
             Response::error('Valid market_id and session are required', 422);
         }
 
@@ -651,65 +708,25 @@ final class AdminController
                 }
 
                 $jodiSangam = '"jodi","jodi_bulk","red_jodi","jodi_family","half_sangam","full_sangam"';
-                if ($session === 'close') {
+                if ($session === 'all') {
+                    $cond = '1 = 1';
+                } elseif ($session === 'close') {
                     $cond = "(session = 'close' OR mode_key IN ($jodiSangam))";
                 } else {
                     $cond = "(session = 'open' AND mode_key NOT IN ($jodiSangam))";
                 }
 
-                $st = $tx->prepare(
-                    "SELECT b.id, b.user_id, b.points, b.won_amount, b.status, u.name AS user_name, u.mobile, u.wallet_balance
-                     FROM bids b
-                     INNER JOIN users u ON u.id = b.user_id
-                     WHERE b.market_id = ? AND b.bid_date = ? AND $cond AND b.status != 'reverted'
-                     FOR UPDATE"
-                );
-                $st->execute([$marketId, $resultDate]);
-                $bids = $st->fetchAll();
-
-                $upd = $tx->prepare('UPDATE bids SET status = "reverted", won_amount = 0 WHERE id = ?');
-                foreach ($bids as $b) {
-                    $bidId = (int) $b['id'];
-                    $uid = (int) $b['user_id'];
-                    // Refund bid points FIRST so user has maximum headroom before clawing back any winnings
-                    LedgerService::apply(
-                        $tx,
-                        $uid,
-                        'credit',
-                        'bid_revert',
-                        (float) $b['points'],
-                        "Refund reverted bid #$bidId",
-                        $bidId
-                    );
-                    if ($b['status'] === 'won' && (float) $b['won_amount'] > 0) {
-                        try {
-                            LedgerService::apply(
-                                $tx,
-                                $uid,
-                                'debit',
-                                'bid_revert',
-                                (float) $b['won_amount'],
-                                "Revert winning payout for bid #$bidId",
-                                $bidId
-                            );
-                        } catch (\RuntimeException $e) {
-                            throw new \RuntimeException(
-                                "Cannot revert bid #$bidId for {$b['user_name']} ({$b['mobile']}): insufficient balance to reverse winning payout ₹{$b['won_amount']}. Adjust user balance first."
-                            );
-                        }
-                    }
-                    $upd->execute([$bidId]);
-                }
+                $count = GameSettlementHelper::refundBids($tx, $marketId, $resultDate, $cond);
 
                 if ($session === 'open') {
                     $tx->prepare('UPDATE market_results SET open_panna = NULL, open_digit = NULL, open_declared_at = NULL WHERE market_id = ? AND result_date = ?')
                         ->execute([$marketId, $resultDate]);
-                } else {
+                } elseif ($session === 'close') {
                     $tx->prepare('UPDATE market_results SET close_panna = NULL, close_digit = NULL, close_declared_at = NULL WHERE market_id = ? AND result_date = ?')
                         ->execute([$marketId, $resultDate]);
                 }
 
-                return count($bids);
+                return $count;
             });
 
             Response::ok(['reverted_count' => $count], 'Bids reverted and points refunded');
@@ -762,25 +779,33 @@ final class AdminController
         $openPanna = $req->query('open_panna');
         $closePanna = $req->query('close_panna');
 
-        if ($marketId <= 0 || !in_array($session, ['open', 'close'], true)) {
-            Response::error('market_id and session (open/close) are required', 422);
-        }
-
-        $openDigit = GameSettlementHelper::digitFromPanna($openPanna);
-        $closeDigit = GameSettlementHelper::digitFromPanna($closePanna);
-        if ($openDigit === null) {
-            Response::error('Valid 3-digit open_panna is required', 422);
-        }
-        if ($session === 'close' && $closeDigit === null) {
-            Response::error('Valid 3-digit close_panna is required for close prediction', 422);
-        }
-
         $pdo = Database::pdo();
-        $rateRows = $pdo->query('SELECT mode_key, base_amount, payout_amount FROM game_rates')->fetchAll();
-        $multipliers = [];
-        foreach ($rateRows as $r) {
-            $multipliers[$r['mode_key']] = (float) $r['payout_amount'] / max(1.0, (float) $r['base_amount']);
+        $gSt = $pdo->prepare('SELECT * FROM markets WHERE id = ?');
+        $gSt->execute([$marketId]);
+        $category = (string) (($gSt->fetch() ?: [])['category'] ?? 'main');
+        $jodi = $req->query('jodi');
+        if ($category === 'gali') {
+            if (!preg_match('/^\d{2}$/D', $jodi)) {
+                Response::error('jodi is required', 422);
+            }
+            [$openPanna, $closePanna, $openDigit, $closeDigit] = ['-', '', $jodi[0], $jodi[1]];
+            $session = 'full';
+        } else {
+            if ($marketId <= 0 || !in_array($session, ['open', 'close'], true)) {
+                Response::error('market_id and session (open/close) are required', 422);
+            }
+
+            $openDigit = GameSettlementHelper::digitFromPanna($openPanna);
+            $closeDigit = GameSettlementHelper::digitFromPanna($closePanna);
+            if ($openDigit === null) {
+                Response::error('Valid 3-digit open_panna is required', 422);
+            }
+            if ($session === 'close' && $closeDigit === null) {
+                Response::error('Valid 3-digit close_panna is required for close prediction', 422);
+            }
         }
+
+        $multipliers = GameSettlementHelper::multipliers($pdo, $category);
 
         $bSt = $pdo->prepare(
             'SELECT b.*, u.name AS user_name, u.mobile
@@ -802,16 +827,22 @@ final class AdminController
         $totalBid = 0.0;
         $totalWin = 0.0;
         foreach ($allBids as $bid) {
-            $isSessionSpecific = !in_array($bid['mode_key'], ['jodi', 'jodi_bulk', 'red_jodi', 'jodi_family', 'half_sangam', 'full_sangam'], true);
-            if ($isSessionSpecific && $bid['session'] !== $session) {
-                continue;
-            }
-            if (!$isSessionSpecific && $session !== 'close') {
-                continue;
+            if ($category !== 'gali') {
+                $sessionSpecific = !in_array(
+                    $bid['mode_key'],
+                    ['jodi', 'jodi_bulk', 'red_jodi', 'jodi_family', 'half_sangam', 'full_sangam'],
+                    true
+                );
+                if ($sessionSpecific ? $bid['session'] !== $session : $session !== 'close') {
+                    continue;
+                }
             }
             $pts = (float) $bid['points'];
             $totalBid += $pts;
-            if (GameSettlementHelper::isWinningBid($bid, $simResult, $session)) {
+            $wins = $category === 'gali'
+                ? SideGames::winsJodi((string) $bid['mode_key'], (string) $bid['number_val'], $jodi)
+                : GameSettlementHelper::isWinningBid($bid, $simResult, $session);
+            if ($wins) {
                 $won = round($pts * ($multipliers[$bid['mode_key']] ?? 1.0), 2);
                 $totalWin += $won;
                 $winners[] = [
@@ -910,11 +941,23 @@ final class AdminController
             $sql .= ' AND b.session = ?';
             $args[] = $session;
         }
+        if (Schema::has('markets.category')) {
+            $sql .= ' AND m.category = ?';
+            $args[] = self::category($req->query('category'));
+        }
         $sql .= ' ORDER BY b.id DESC LIMIT 300';
 
         $st = Database::pdo()->prepare($sql);
         $st->execute($args);
         Response::ok($st->fetchAll());
+    }
+
+    /** Every settings group for the admin forms; the results API config has its own endpoint. */
+    public function settings(Request $req): never
+    {
+        $all = Settings::all();
+        unset($all['satta_api']);
+        Response::ok($all);
     }
 
     public function updateSetting(Request $req): never
@@ -924,12 +967,18 @@ final class AdminController
         if ($key === '' || !is_array($value)) {
             Response::error('setting_key and value object are required', 422);
         }
+        if ($key === 'main') {
+            $names = ['deposit' => 'deposite', 'withdraw' => 'withdrawal', 'transfer' => 'transfer', 'bid' => 'bid amount'];
+            foreach ($names as $field => $name) {
+                $min = Settings::number($value, "min_$field");
+                $max = Settings::number($value, "max_$field");
+                if ($min < 0 || $max < 0 || ($max > 0 && $max < $min)) {
+                    Response::error("Maximum $name must not be less than the minimum", 422);
+                }
+            }
+        }
 
-        $json = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        Database::pdo()->prepare(
-            'INSERT INTO app_settings (setting_key, value_json) VALUES (?, ?)
-             ON DUPLICATE KEY UPDATE value_json = VALUES(value_json)'
-        )->execute([$key, $json]);
+        Settings::save($key, $value);
 
         Response::ok(null, 'Settings saved');
     }
@@ -937,14 +986,38 @@ final class AdminController
     public function sendNotification(Request $req): never
     {
         $title = $req->str('title');
-        $body = $req->str('body');
-        if ($title === '' || $body === '') {
-            Response::error('title and body are required', 422);
+        $body = $req->str('body'); // a notice may be a title alone
+        $userId = (int) ($req->body()['user_id'] ?? 0);
+        if ($title === '' || mb_strlen($title) > 140) {
+            Response::error('Title is required, up to 140 letters', 422);
         }
 
         $pdo = Database::pdo();
-        $pdo->prepare('INSERT INTO notifications (user_id, title, body) VALUES (NULL, ?, ?)')->execute([$title, $body]);
+        if ($userId > 0) {
+            $uSt = $pdo->prepare('SELECT 1 FROM users WHERE id = ?');
+            $uSt->execute([$userId]);
+            if (!$uSt->fetchColumn()) {
+                Response::error('User not found', 404);
+            }
+        }
+        $pdo->prepare('INSERT INTO notifications (user_id, title, body) VALUES (?, ?, ?)')
+            ->execute([$userId > 0 ? $userId : null, $title, $body]);
         Response::ok(['id' => (int) $pdo->lastInsertId()], 'Notification sent', 201);
+    }
+
+    public function deleteNotification(Request $req, array $params): never
+    {
+        $st = Database::pdo()->prepare('DELETE FROM notifications WHERE id = ?');
+        $st->execute([(int) ($params['id'] ?? 0)]);
+        if ($st->rowCount() === 0) {
+            Response::error('Notification not found', 404);
+        }
+        Response::ok(null, 'Notification deleted');
+    }
+
+    private static function category(string $value): string
+    {
+        return in_array($value, ['starline', 'gali'], true) ? $value : 'main';
     }
 
     public function sattaSyncStatus(Request $req): never

@@ -17,8 +17,25 @@ class _GameRatesScreenState extends State<GameRatesScreen> {
   @override
   void initState() {
     super.initState();
-    Get.find<AppSession>().fetchRates();
+    _refresh();
   }
+
+  Future<void> _refresh() {
+    final session = Get.find<AppSession>();
+    return Future.wait([
+      session.fetchRates(),
+      session.fetchSideRates('starline'),
+      session.fetchSideRates('gali'),
+    ]);
+  }
+
+  List<(String, String)> _rows(List<Map<String, dynamic>> rates) => [
+        for (final r in rates)
+          (
+            '${r['mode_key']}'.tr != '${r['mode_key']}' ? '${r['mode_key']}'.tr : '${r['title'] ?? r['mode_key']}',
+            '${_fmtNum(r['base_amount'])}-${_fmtNum(r['payout_amount'])}',
+          ),
+      ];
 
   String _fmtNum(dynamic v) {
     final d = double.tryParse('$v') ?? 0;
@@ -56,18 +73,14 @@ class _GameRatesScreenState extends State<GameRatesScreen> {
           top: false,
           child: RefreshIndicator(
             color: AppColors.primary,
-            onRefresh: session.fetchRates,
+            onRefresh: _refresh,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(10, 14, 10, 24),
               child: Obx(() {
-                final rows = session.rates.map((r) {
-                  final key = '${r['mode_key'] ?? ''}';
-                  final label = key.tr != key ? key.tr : '${r['title'] ?? key}';
-                  final rateText =
-                      '${_fmtNum(r['base_amount'])}-${_fmtNum(r['payout_amount'])}';
-                  return (label, rateText);
-                }).toList();
+                final rows = _rows(session.rates);
+                final starline = _rows(session.sideRates['starline'] ?? const []);
+                final gali = _rows(session.sideRates['gali'] ?? const []);
 
                 if (rows.isEmpty) {
                   return const Padding(
@@ -76,11 +89,17 @@ class _GameRatesScreenState extends State<GameRatesScreen> {
                   );
                 }
 
-                return _RatesSection(
-                  lead: 'game'.tr,
-                  accent: 'rates'.tr,
-                  rows: rows,
-                );
+                return Column(children: [
+                  _RatesSection(lead: 'game'.tr, accent: 'rates'.tr, rows: rows),
+                  if (starline.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _RatesSection(lead: 'starline'.tr, accent: 'rates'.tr, rows: starline),
+                  ],
+                  if (gali.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _RatesSection(lead: 'galidesawar'.tr, accent: 'rates'.tr, rows: gali),
+                  ],
+                ]);
               }),
             ),
           ),

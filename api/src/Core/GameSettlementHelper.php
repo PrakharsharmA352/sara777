@@ -34,6 +34,10 @@ final class GameSettlementHelper
         if (!in_array($session, ['open', 'close'], true)) {
             throw new RuntimeException('Session must be open or close');
         }
+        $category = self::category($tx, $marketId);
+        if ($category === 'gali' || ($category === 'starline' && $session !== 'open')) {
+            throw new RuntimeException('This game does not have that result');
+        }
 
         $rSt = $tx->prepare('SELECT * FROM market_results WHERE market_id = ? AND result_date = ? FOR UPDATE');
         $rSt->execute([$marketId, $resultDate]);
@@ -75,13 +79,93 @@ final class GameSettlementHelper
             $existing['close_digit'] = $digit;
         }
 
-        $rateRows = $tx->query('SELECT mode_key, base_amount, payout_amount FROM game_rates')->fetchAll();
-        $multipliers = [];
-        foreach ($rateRows as $r) {
-            $base = max(1.0, (float) $r['base_amount']);
-            $multipliers[$r['mode_key']] = (float) $r['payout_amount'] / $base;
-        }
+        $outcome = static function (array $bid) use ($existing, $session): ?bool {
+            $sessionSpecific = !in_array($bid['mode_key'], self::JODI_SANGAM_MODES, true);
+            if ($sessionSpecific ? $bid['session'] !== $session : $session !== 'close') {
+                return null; // settled by the other session's result
+            }
+            return self::isWinningBid($bid, $existing, $session);
+        };
+        $store = static function () use ($tx, $marketId, $resultDate, $session, $panna, $digit): void {
+            if ($session === 'open') {
+                $tx->prepare(
+                    'INSERT INTO market_results (market_id, result_date, open_panna, open_digit, open_declared_at)
+                     VALUES (?, ?, ?, ?, NOW())
+                     ON DUPLICATE KEY UPDATE open_panna = VALUES(open_panna), open_digit = VALUES(open_digit), open_declared_at = NOW()'
+                )->execute([$marketId, $resultDate, $panna, $digit]);
+            } else {
+                $tx->prepare(
+                    'INSERT INTO market_results (market_id, result_date, close_panna, close_digit, close_declared_at)
+                     VALUES (?, ?, ?, ?, NOW())
+                     ON DUPLICATE KEY UPDATE close_panna = VALUES(close_panna), close_digit = VALUES(close_digit), close_declared_at = NOW()'
+                )->execute([$marketId, $resultDate, $panna, $digit]);
+            }
+        };
+        $summary = self::settle($tx, $marketId, $resultDate, self::multipliers($tx, $category), $outcome, $preview, $store);
+        return ['digit' => $digit] + $summary;
+    }
 
+    /**
+     * Stores a Galidesawar Jodi and settles the draw's bids. Must be called inside an open DB transaction.
+     *
+     * @return array<string, mixed>
+     */
+    public static function applyJodiAndSettle(
+        PDO $tx,
+        int $marketId,
+        string $resultDate,
+        string $jodi,
+        bool $preview = false
+    ): array {
+        if (!preg_match('/^\d{2}$/D', $jodi)) {
+            throw new RuntimeException('Jodi must be 2 digits');
+        }
+        if (self::category($tx, $marketId) !== 'gali') {
+            throw new RuntimeException('Game not found');
+        }
+        $store = static function () use ($tx, $marketId, $resultDate, $jodi): void {
+            // result_date is unique per game, so a second declaration inserts nothing.
+            $st = $tx->prepare(
+                'INSERT IGNORE INTO market_results
+                    (market_id, result_date, open_digit, close_digit, open_declared_at, close_declared_at)
+                 VALUES (?, ?, ?, ?, NOW(), NOW())'
+            );
+            $st->execute([$marketId, $resultDate, $jodi[0], $jodi[1]]);
+            if ($st->rowCount() === 0) {
+                throw new RuntimeException('Result is already declared. Delete it first to declare again.');
+            }
+        };
+        return self::settle(
+            $tx,
+            $marketId,
+            $resultDate,
+            SideGames::multipliers('gali'),
+            static fn(array $bid): bool => SideGames::winsJodi((string) $bid['mode_key'], (string) $bid['number_val'], $jodi),
+            $preview,
+            $store
+        );
+    }
+
+    /**
+     * Pays the pending bids of a draw. The result is stored first, so that a bid being placed at that
+     * moment either is counted here or is refused.
+     *
+     * @param array<string, float> $multipliers
+     * @param callable(array): ?bool $outcome won, lost, or null for bids this result does not decide
+     * @return array<string, mixed>
+     */
+    private static function settle(
+        PDO $tx,
+        int $marketId,
+        string $resultDate,
+        array $multipliers,
+        callable $outcome,
+        bool $preview,
+        callable $store
+    ): array {
+        if (!$preview) {
+            $store();
+        }
         $bSt = $tx->prepare(
             'SELECT b.*, u.name AS user_name, u.mobile
              FROM bids b
@@ -90,66 +174,43 @@ final class GameSettlementHelper
              FOR UPDATE'
         );
         $bSt->execute([$marketId, $resultDate]);
-        $pendingBids = $bSt->fetchAll();
 
         $winners = [];
-        $totalBidAmt = 0.0;
-        $totalWinAmt = 0.0;
         $loserIds = [];
-
-        foreach ($pendingBids as $bid) {
-            $isSessionSpecific = !in_array($bid['mode_key'], self::JODI_SANGAM_MODES, true);
-            if ($isSessionSpecific && $bid['session'] !== $session) {
+        $totalBid = 0.0;
+        $totalWin = 0.0;
+        foreach ($bSt->fetchAll() as $bid) {
+            $won = $outcome($bid);
+            if ($won === null) {
                 continue;
             }
-            if (!$isSessionSpecific && $session !== 'close') {
-                continue;
-            }
-
-            $pts = (float) $bid['points'];
-            $totalBidAmt += $pts;
-
-            if (self::isWinningBid($bid, $existing, $session)) {
-                $mult = $multipliers[$bid['mode_key']] ?? 1.0;
-                $won = round($pts * $mult, 2);
-                $totalWinAmt += $won;
-                $winners[] = [
-                    'bid_id' => (int) $bid['id'],
-                    'user_id' => (int) $bid['user_id'],
-                    'user_name' => $bid['user_name'],
-                    'mobile' => $bid['mobile'],
-                    'mode_key' => $bid['mode_key'],
-                    'number_val' => $bid['number_val'],
-                    'points' => $pts,
-                    'won_amount' => $won,
-                ];
-            } else {
+            $points = (float) $bid['points'];
+            $totalBid += $points;
+            if (!$won) {
                 $loserIds[] = (int) $bid['id'];
+                continue;
             }
+            $amount = round($points * ($multipliers[$bid['mode_key']] ?? 1.0), 2);
+            $totalWin += $amount;
+            $winners[] = [
+                'bid_id' => (int) $bid['id'],
+                'user_id' => (int) $bid['user_id'],
+                'user_name' => $bid['user_name'],
+                'mobile' => $bid['mobile'],
+                'mode_key' => $bid['mode_key'],
+                'number_val' => $bid['number_val'],
+                'points' => $points,
+                'won_amount' => $amount,
+            ];
         }
 
         if ($preview) {
             return [
                 'preview' => true,
-                'digit' => $digit,
-                'total_bid_amount' => round($totalBidAmt, 2),
-                'total_winning_amount' => round($totalWinAmt, 2),
+                'total_bid_amount' => round($totalBid, 2),
+                'total_winning_amount' => round($totalWin, 2),
                 'winners' => $winners,
             ];
-        }
-
-        if ($session === 'open') {
-            $tx->prepare(
-                'INSERT INTO market_results (market_id, result_date, open_panna, open_digit, open_declared_at)
-                 VALUES (?, ?, ?, ?, NOW())
-                 ON DUPLICATE KEY UPDATE open_panna = VALUES(open_panna), open_digit = VALUES(open_digit), open_declared_at = NOW()'
-            )->execute([$marketId, $resultDate, $panna, $digit]);
-        } else {
-            $tx->prepare(
-                'INSERT INTO market_results (market_id, result_date, close_panna, close_digit, close_declared_at)
-                 VALUES (?, ?, ?, ?, NOW())
-                 ON DUPLICATE KEY UPDATE close_panna = VALUES(close_panna), close_digit = VALUES(close_digit), close_declared_at = NOW()'
-            )->execute([$marketId, $resultDate, $panna, $digit]);
         }
 
         $updWin = $tx->prepare('UPDATE bids SET status = "won", won_amount = ? WHERE id = ?');
@@ -173,12 +234,77 @@ final class GameSettlementHelper
 
         return [
             'preview' => false,
-            'digit' => $digit,
             'winners_count' => count($winners),
             'losers_count' => count($loserIds),
-            'total_winning_amount' => round($totalWinAmt, 2),
+            'total_winning_amount' => round($totalWin, 2),
         ];
     }
+
+    /**
+     * Returns the points of a draw's bids and takes back what they won. $condition is SQL from this code, never input.
+     */
+    public static function refundBids(PDO $tx, int $marketId, string $resultDate, string $condition = '1 = 1'): int
+    {
+        $st = $tx->prepare(
+            "SELECT b.id, b.user_id, b.points, b.won_amount, b.status, u.name AS user_name, u.mobile
+             FROM bids b
+             INNER JOIN users u ON u.id = b.user_id
+             WHERE b.market_id = ? AND b.bid_date = ? AND $condition AND b.status != 'reverted'
+             FOR UPDATE"
+        );
+        $st->execute([$marketId, $resultDate]);
+        $bids = $st->fetchAll();
+
+        $upd = $tx->prepare('UPDATE bids SET status = "reverted", won_amount = 0 WHERE id = ?');
+        foreach ($bids as $b) {
+            $id = (int) $b['id'];
+            $userId = (int) $b['user_id'];
+            // Points first, so the user has the most balance before a winning is taken back.
+            LedgerService::apply($tx, $userId, 'credit', 'bid_revert', (float) $b['points'], "Refund reverted bid #$id", $id);
+            if ($b['status'] === 'won' && (float) $b['won_amount'] > 0) {
+                try {
+                    LedgerService::apply(
+                        $tx,
+                        $userId,
+                        'debit',
+                        'bid_revert',
+                        (float) $b['won_amount'],
+                        "Revert winning payout for bid #$id",
+                        $id
+                    );
+                } catch (RuntimeException) {
+                    throw new RuntimeException(
+                        "Cannot revert bid #$id for {$b['user_name']} ({$b['mobile']}): insufficient balance to reverse "
+                        . "winning payout ₹{$b['won_amount']}. Adjust user balance first."
+                    );
+                }
+            }
+            $upd->execute([$id]);
+        }
+        return count($bids);
+    }
+
+    private static function category(PDO $tx, int $marketId): string
+    {
+        $st = $tx->prepare('SELECT * FROM markets WHERE id = ?');
+        $st->execute([$marketId]);
+        $market = $st->fetch() ?: throw new RuntimeException('Game not found');
+        return (string) ($market['category'] ?? 'main');
+    }
+
+    /** What one point pays, per bid mode. @return array<string, float> */
+    public static function multipliers(PDO $pdo, string $category): array
+    {
+        if (SideGames::has($category)) {
+            return SideGames::multipliers($category);
+        }
+        $out = [];
+        foreach ($pdo->query('SELECT mode_key, base_amount, payout_amount FROM game_rates')->fetchAll() as $r) {
+            $out[$r['mode_key']] = (float) $r['payout_amount'] / max(1.0, (float) $r['base_amount']);
+        }
+        return $out;
+    }
+
     public static function digitFromPanna(string $panna): ?string
     {
         if (!preg_match('/^\d{3}$/', $panna)) {

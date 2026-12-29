@@ -29,7 +29,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     final email = _emailCtrl.text.trim();
     final pass = _passCtrl.text;
     if (email.isEmpty || pass.isEmpty) {
-      setState(() => _error = 'Email and password are required');
+      setState(() => _error = 'Username and password are required');
       return;
     }
     setState(() {
@@ -59,9 +59,10 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.pageBg,
-      body: Center(
+      body: Align(
+        alignment: Alignment.topCenter,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(20, 96, 20, 20),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 456),
             child: Container(
@@ -81,16 +82,16 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
   Widget _buildBanner() {
     return SizedBox(
-      height: 168,
+      height: 177,
       child: Stack(
         children: [
-          Container(height: 131, color: AppColors.softPrimary),
+          Container(height: 130.6, color: AppColors.softPrimary),
           Positioned(
-            right: 8,
-            bottom: 37,
+            right: 5,
+            bottom: 46.4,
             child: Image.asset(
               'assets/images/profile-img.png',
-              height: 104,
+              height: 112,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             ),
           ),
@@ -103,9 +104,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
               children: [
                 Text(
                   'Welcome Back !',
-                  style: TextStyle(color: AppColors.primary, fontSize: 16.25, fontWeight: FontWeight.w500),
+                  style: TextStyle(color: AppColors.primary, fontSize: 16.25, height: 1.2, fontWeight: FontWeight.w500),
                 ),
-                SizedBox(height: 6),
+                SizedBox(height: 7.5),
                 Text(
                   'Sign in to continue to Admin Console.',
                   style: TextStyle(color: AppColors.primary, fontSize: 13, height: 1.5),
@@ -115,7 +116,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
           ),
           Positioned(
             left: 20,
-            top: 96,
+            top: 105,
             child: Container(
               width: 72,
               height: 72,
@@ -135,7 +136,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
   Widget _buildForm() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 32, 28, 48),
+      padding: const EdgeInsets.fromLTRB(28, 31, 28, 52),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -150,7 +151,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
             ),
             const SizedBox(height: 16),
           ],
-          SkField('Email', SkInput(_emailCtrl, hint: 'Enter email')),
+          SkField('Username', SkInput(_emailCtrl, hint: 'Enter username')),
           const SizedBox(height: 16),
           SkField(
             'Password',

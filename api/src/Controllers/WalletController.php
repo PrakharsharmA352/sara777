@@ -4,9 +4,13 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Config\Database;
+use App\Config\Env;
 use App\Core\LedgerService;
+use App\Core\MarketScheduleHelper;
 use App\Core\Request;
 use App\Core\Response;
+use App\Core\Settings;
+use PDO;
 use Throwable;
 
 final class WalletController
@@ -86,8 +90,26 @@ final class WalletController
         if (!is_finite($amount) || $amount < $minDeposit) {
             Response::error("Minimum deposit is ₹$minDeposit", 422);
         }
+        $maxDeposit = $this->settingInt('max_deposit', 0);
+        if ($maxDeposit > 0 && $amount > $maxDeposit) {
+            Response::error("Maximum deposit is ₹$maxDeposit", 422);
+        }
+
+        // The balance is added at once, without checking that the payment arrived.
+        // AUTO_APPROVE_DEPOSITS=false in .env makes deposits wait for an admin again.
+        $auto = Env::bool('AUTO_APPROVE_DEPOSITS', true);
+        if ($auto && ($txnRef === null || !preg_match('/^[A-Za-z0-9]{6,40}$/D', $txnRef))) {
+            Response::error('Enter a valid UTR / Transaction ID', 422);
+        }
 
         $pdo = Database::pdo();
+        // One request at a time per UTR, so sending it twice together cannot credit it twice.
+        $lock = 'deposit_' . md5(strtolower((string) $txnRef));
+        $lockSt = $pdo->prepare('SELECT GET_LOCK(?, 5)');
+        $lockSt->execute([$lock]);
+        if ((int) $lockSt->fetchColumn() !== 1) {
+            Response::error('Please try again', 409);
+        }
         if ($txnRef !== null) {
             $dup = $pdo->prepare(
                 'SELECT id FROM wallet_requests WHERE type = "deposit" AND txn_ref = ? AND status IN ("pending", "approved") LIMIT 1'
@@ -98,16 +120,22 @@ final class WalletController
             }
         }
 
-        $ins = $pdo->prepare(
-            'INSERT INTO wallet_requests (user_id, type, method, amount, status, txn_ref)
-             VALUES (?, "deposit", ?, ?, "pending", ?)'
-        );
-        $ins->execute([(int) $user['id'], $method, $amount, $txnRef]);
+        $result = Database::transaction(static function (PDO $tx) use ($user, $method, $amount, $txnRef, $auto): array {
+            $status = $auto ? 'approved' : 'pending';
+            $tx->prepare(
+                'INSERT INTO wallet_requests (user_id, type, method, amount, status, txn_ref, processed_at)
+                 VALUES (?, "deposit", ?, ?, ?, ?, ?)'
+            )->execute([(int) $user['id'], $method, $amount, $status, $txnRef, $auto ? date('Y-m-d H:i:s') : null]);
+            $id = (int) $tx->lastInsertId();
+            $out = ['request_id' => $id, 'status' => $status];
+            if ($auto) {
+                $out['wallet_balance'] =
+                    LedgerService::apply($tx, (int) $user['id'], 'credit', 'deposit', $amount, "Deposit approved #$id", $id);
+            }
+            return $out;
+        });
 
-        Response::ok([
-            'request_id' => (int) $pdo->lastInsertId(),
-            'status' => 'pending',
-        ], 'Deposit request submitted', 201);
+        Response::ok($result, $auto ? 'Deposit successful' : 'Deposit request submitted', 201);
     }
 
     public function withdrawRequest(Request $req, array $params, array $user): never
@@ -123,6 +151,14 @@ final class WalletController
         $minWithdraw = $this->settingInt('min_withdraw', 1000);
         if (!is_finite($amount) || $amount < $minWithdraw) {
             Response::error("Minimum withdrawal is ₹$minWithdraw", 422);
+        }
+        $maxWithdraw = $this->settingInt('max_withdraw', 0);
+        if ($maxWithdraw > 0 && $amount > $maxWithdraw) {
+            Response::error("Maximum withdrawal is ₹$maxWithdraw", 422);
+        }
+        $blocked = Settings::withdrawBlockedReason(MarketScheduleHelper::now());
+        if ($blocked !== null) {
+            Response::error($blocked, 422);
         }
         if (!in_array($method, ['gpay', 'phonepe', 'paytm', 'bank'], true)) {
             Response::error('Invalid withdrawal method', 422);
@@ -196,13 +232,6 @@ final class WalletController
 
     private function settingInt(string $key, int $default): int
     {
-        $st = Database::pdo()->prepare('SELECT value_json FROM app_settings WHERE setting_key = "main" LIMIT 1');
-        $st->execute();
-        $row = $st->fetch();
-        if (!$row) {
-            return $default;
-        }
-        $cfg = json_decode((string) $row['value_json'], true);
-        return isset($cfg[$key]) ? (int) $cfg[$key] : $default;
+        return (int) Settings::number(Settings::group('main'), $key, $default);
     }
 }

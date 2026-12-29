@@ -8,10 +8,14 @@ class SidebarMenu extends StatefulWidget {
   final String activeTitle;
   final ValueChanged<String> onSelect;
 
+  /// Results still to be declared, shown as a count beside Declare Result.
+  final int overdueResults;
+
   const SidebarMenu({
     super.key,
     required this.activeTitle,
     required this.onSelect,
+    this.overdueResults = 0,
   });
 
   @override
@@ -49,10 +53,7 @@ class _SidebarMenuState extends State<SidebarMenu> {
         width: 250,
         child: Column(
           children: [
-            Container(
-              height: 70,
-              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0x33FFFFFF)))),
-            ),
+            const SizedBox(height: 69),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 24),
@@ -68,7 +69,8 @@ class _SidebarMenuState extends State<SidebarMenu> {
   Widget _buildItem(SidebarItemData item) {
     final hasChildren = item.subItems.isNotEmpty;
     final open = hasChildren && _expanded == item.title;
-    final lit = open || widget.activeTitle == item.title;
+    // The reference keeps Dashboard lit on every page, next to the open group.
+    final lit = open || widget.activeTitle == item.title || item.title == 'Dashboard';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,6 +93,11 @@ class _SidebarMenuState extends State<SidebarMenu> {
                     style: TextStyle(fontSize: 13, color: lit ? Colors.white : AppColors.sidebarText),
                   ),
                 ),
+                if (item.title == 'Declare Result' && widget.overdueResults > 0)
+                  Tooltip(
+                    message: '${widget.overdueResults} result(s) past their time and not declared',
+                    child: SizedBox()?? SkBadge('${widget.overdueResults}', AppColors.danger),
+                  ),
                 if (hasChildren)
                   AnimatedRotation(
                     turns: open ? 0.5 : 0,
@@ -109,12 +116,15 @@ class _SidebarMenuState extends State<SidebarMenu> {
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const SizedBox(height: 1),
                     for (final sub in item.subItems)
                       InkWell(
                         hoverColor: Colors.white10,
                         onTap: () => widget.onSelect(sub.id),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(55, 6.5, 16, 6.5),
+                        child: Container(
+                          height: 32.2,
+                          alignment: Alignment.centerLeft,
+                          padding: const EdgeInsets.only(left: 56, right: 16),
                           child: Text(
                             sub.label,
                             style: TextStyle(
@@ -125,7 +135,6 @@ class _SidebarMenuState extends State<SidebarMenu> {
                           ),
                         ),
                       ),
-                    const SizedBox(height: 4),
                   ],
                 )
               : const SizedBox(width: double.infinity),

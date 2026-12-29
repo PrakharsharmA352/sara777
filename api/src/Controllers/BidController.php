@@ -8,6 +8,8 @@ use App\Core\LedgerService;
 use App\Core\MarketScheduleHelper;
 use App\Core\Request;
 use App\Core\Response;
+use App\Core\Settings;
+use App\Core\SideGames;
 use Throwable;
 
 final class BidController
@@ -27,16 +29,18 @@ final class BidController
         }
 
         $pdo = Database::pdo();
-        $mSt = $pdo->prepare('SELECT id, name, open_time, close_time, is_active FROM markets WHERE id = ? LIMIT 1');
+        $mSt = $pdo->prepare('SELECT * FROM markets WHERE id = ? LIMIT 1');
         $mSt->execute([$marketId]);
         $market = $mSt->fetch();
-        if (!$market || (int) $market['is_active'] !== 1) {
+        if (!$market || (int) $market['is_active'] !== 1 || !empty($market['deleted_at'])) {
             Response::error('Market not found or inactive', 404);
         }
+        $category = (string) ($market['category'] ?? 'main');
+        $side = SideGames::has($category);
 
         $now = MarketScheduleHelper::now();
         $preStatus = MarketScheduleHelper::status($market, null, $now);
-        $rSt = $pdo->prepare('SELECT open_panna, close_panna FROM market_results WHERE market_id = ? AND result_date = ? LIMIT 1');
+        $rSt = $pdo->prepare('SELECT open_panna, open_digit, close_panna FROM market_results WHERE market_id = ? AND result_date = ? LIMIT 1');
         $rSt->execute([$marketId, $preStatus['draw_date']]);
         $resRow = $rSt->fetch() ?: null;
         $status = MarketScheduleHelper::status($market, $resRow, $now);
@@ -45,11 +49,22 @@ final class BidController
             Response::error("{$market['name']} is currently closed for betting", 422);
         }
 
-        $rateRows = $pdo->query('SELECT mode_key, min_bid FROM game_rates')->fetchAll();
+        $rateRows = $side ? [] : $pdo->query('SELECT mode_key, min_bid FROM game_rates')->fetchAll();
         $rates = [];
         foreach ($rateRows as $r) {
             $rates[$r['mode_key']] = (float) $r['min_bid'];
         }
+
+        $main = Settings::group('main');
+        // The Main Settings minimum, once set, applies to every game type.
+        $minBid = Settings::number($main, 'min_bid');
+        if ($minBid > 0) {
+            $rates = array_map(static fn(): float => $minBid, $rates);
+        }
+        if ($side) {
+            $rates = array_fill_keys(array_keys(SideGames::MODES[$category]), SideGames::minBid());
+        }
+        $maxBid = Settings::number($main, 'max_bid');
 
         $jodiSangamModes = ['jodi', 'jodi_bulk', 'red_jodi', 'jodi_family', 'half_sangam', 'full_sangam'];
         $cleanBids = [];
@@ -70,13 +85,24 @@ final class BidController
             if (!isset($rates[$modeKey])) {
                 Response::error("Unknown game mode: $modeKey", 422);
             }
-            if (in_array($modeKey, $jodiSangamModes, true)) {
+            if ($side) {
+                // One result per draw: the app has no session to choose.
+                $session = $category === 'gali' ? 'full' : 'open';
+                if (!SideGames::validNumber($modeKey, $numberVal)) {
+                    Response::error("$numberVal is not a valid number for this game type", 422);
+                }
+            } elseif (in_array($modeKey, $jodiSangamModes, true)) {
                 $session = 'full';
             } elseif (!in_array($session, ['open', 'close'], true)) {
                 Response::error("Invalid session: $session for $modeKey", 422);
             }
             if (($session === 'open' || $session === 'full') && !$status['open_session_open']) {
-                Response::error("Open session is closed for {$market['name']}. Only Close session betting is open.", 422);
+                Response::error(
+                    $side
+                        ? "{$market['name']} is currently closed for betting"
+                        : "Open session is closed for {$market['name']}. Only Close session betting is open.",
+                    422
+                );
             }
             if ($session === 'close' && !$status['close_session_open']) {
                 Response::error("Close session is closed for {$market['name']}", 422);
@@ -85,7 +111,10 @@ final class BidController
                 Response::error('Invalid digit or pana value', 422);
             }
             if (!is_finite($points) || $points <= 0 || $points < $rates[$modeKey]) {
-                Response::error("Minimum bid for $modeKey is {$rates[$modeKey]}", 422);
+                Response::error("Minimum bid amount is {$rates[$modeKey]}", 422);
+            }
+            if ($maxBid > 0 && $points > $maxBid) {
+                Response::error("Maximum bid amount is $maxBid", 422);
             }
 
             $totalPoints += $points;
@@ -105,20 +134,10 @@ final class BidController
 
         try {
             $balanceAfter = Database::transaction(function ($tx) use ($user, $marketId, $market, $today, $cleanBids, $totalPoints): float {
-                // Re-verify user status inside transaction under lock
-                $uSt = $tx->prepare('SELECT is_active, can_bet FROM users WHERE id = ? FOR UPDATE');
-                $uSt->execute([(int) $user['id']]);
-                $freshUser = $uSt->fetch();
-                if (!$freshUser || (int) $freshUser['is_active'] !== 1) {
-                    throw new \RuntimeException('Your account has been suspended');
-                }
-                if ((int) $freshUser['can_bet'] !== 1) {
-                    throw new \RuntimeException('Betting is currently disabled for your account');
-                }
-
-                // Re-verify market result & schedule inside transaction to prevent post-result race conditions
+                // Re-verify market result & schedule inside transaction to prevent post-result race conditions.
+                // Locked before the user, in the order a result declaration does, so the two cannot block each other.
                 $txNow = MarketScheduleHelper::now();
-                $rLock = $tx->prepare('SELECT open_panna, close_panna FROM market_results WHERE market_id = ? AND result_date = ? FOR UPDATE');
+                $rLock = $tx->prepare('SELECT open_panna, open_digit, close_panna FROM market_results WHERE market_id = ? AND result_date = ? FOR UPDATE');
                 $rLock->execute([$marketId, $today]);
                 $freshRes = $rLock->fetch() ?: null;
                 $freshStatus = MarketScheduleHelper::status($market, $freshRes, $txNow);
@@ -130,6 +149,17 @@ final class BidController
                     if ($cb['session'] === 'close' && !$freshStatus['close_session_open']) {
                         throw new \RuntimeException("Close session just closed for {$market['name']}. Please refresh.");
                     }
+                }
+
+                // Re-verify user status inside transaction under lock
+                $uSt = $tx->prepare('SELECT is_active, can_bet FROM users WHERE id = ? FOR UPDATE');
+                $uSt->execute([(int) $user['id']]);
+                $freshUser = $uSt->fetch();
+                if (!$freshUser || (int) $freshUser['is_active'] !== 1) {
+                    throw new \RuntimeException('Your account has been suspended');
+                }
+                if ((int) $freshUser['can_bet'] !== 1) {
+                    throw new \RuntimeException('Betting is currently disabled for your account');
                 }
 
                 $after = LedgerService::apply(

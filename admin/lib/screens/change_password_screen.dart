@@ -81,36 +81,39 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final tone = _isError ? AppColors.danger : AppColors.success;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 520),
-      child: SkCard(
-        title: 'Change Password',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_message != null) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: tone.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(4),
+    return Center(
+      child: FractionallySizedBox(
+        widthFactor: isPhone(context) ? 1 : 0.488,
+        child: SkCard(
+          title: 'Change Password',
+          bottom: 36,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_message != null) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tone.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(_message!, style: TextStyle(fontSize: 13, color: tone)),
                 ),
-                child: Text(_message!, style: TextStyle(fontSize: 13, color: tone)),
+                const SizedBox(height: 16),
+              ],
+              SkField('Old Password', SkInput(_oldCtrl, hint: 'Enter Old Password', obscure: true)),
+              const SizedBox(height: 16),
+              SkField('New Password', SkInput(_newCtrl, hint: 'Enter New Password', obscure: true)),
+              const SizedBox(height: 16),
+              SkField(
+                'Confirm Password',
+                SkInput(_confirmCtrl, hint: 'Enter Confirm Password', obscure: true, onSubmitted: (_) => _submit()),
               ),
               const SizedBox(height: 16),
+              SkButton(_loading ? 'Updating...' : 'Update Password', onPressed: _loading ? null : _submit),
             ],
-            SkField('Old Password', SkInput(_oldCtrl, hint: 'Enter old password', obscure: true)),
-            const SizedBox(height: 16),
-            SkField('New Password', SkInput(_newCtrl, hint: 'Enter new password', obscure: true)),
-            const SizedBox(height: 16),
-            SkField(
-              'Confirm Password',
-              SkInput(_confirmCtrl, hint: 'Confirm new password', obscure: true, onSubmitted: (_) => _submit()),
-            ),
-            const SizedBox(height: 20),
-            SkButton(_loading ? 'Updating...' : 'Submit', onPressed: _loading ? null : _submit),
-          ],
+          ),
         ),
       ),
     );

@@ -76,6 +76,24 @@ final class MarketScheduleHelper
         return in_array($normalized, self::allowedMarkets(), true);
     }
 
+    /** Main games the app and the panel list: known ones, and those the admin added. Rows need every column. */
+    public static function isListed(array $market): bool
+    {
+        return ($market['category'] ?? 'main') === 'main'
+            && empty($market['deleted_at'])
+            && (!empty($market['is_custom']) || self::isAllowedMarket((string) ($market['name'] ?? '')));
+    }
+
+    /** False when the game is switched off for the weekday of $drawDate. */
+    public static function playsOn(array $market, string $drawDate): bool
+    {
+        return match ((int) date('N', (int) strtotime($drawDate))) {
+            6 => (int) ($market['open_saturday'] ?? 1) === 1,
+            7 => (int) ($market['open_sunday'] ?? 1) === 1,
+            default => true,
+        };
+    }
+
     public static function tz(): DateTimeZone
     {
         return new DateTimeZone('Asia/Kolkata');
@@ -150,6 +168,9 @@ final class MarketScheduleHelper
     public static function status(array $market, ?array $resultRow = null, ?DateTimeImmutable $now = null): array
     {
         $now ??= self::now();
+        if (SideGames::has((string) ($market['category'] ?? 'main'))) {
+            return SideGames::status($market, $resultRow, $now);
+        }
         $openTime = (string) ($market['open_time'] ?? '00:00:00');
         $closeTime = (string) ($market['close_time'] ?? '00:00:00');
         $openSec = self::toSeconds($openTime);
@@ -163,7 +184,11 @@ final class MarketScheduleHelper
             $drawDate = $now->format('Y-m-d');
         }
 
-        if ((int) ($market['is_active'] ?? 1) !== 1) {
+        if (
+            (int) ($market['is_active'] ?? 1) !== 1
+            || (int) ($market['betting_on'] ?? 1) !== 1
+            || !self::playsOn($market, $drawDate)
+        ) {
             return [
                 'draw_date' => $drawDate,
                 'is_open_for_betting' => false,

@@ -5,6 +5,7 @@ import 'screens/admin_login_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'services/admin_api.dart';
 import 'theme/app_theme.dart';
+import 'widgets/app_zoom.dart';
 
 void main() {
   runApp(const Sara777AdminApp());
@@ -47,7 +48,12 @@ class _Sara777AdminAppState extends State<Sara777AdminApp> {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       // Lets wide tables be dragged sideways with a mouse as well as touch.
-      scrollBehavior: const MaterialScrollBehavior().copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+      // Clamping, so a zoomed view can be told when a page has reached its end.
+      scrollBehavior: const MaterialScrollBehavior().copyWith(
+        dragDevices: PointerDeviceKind.values.toSet(),
+        physics: const ClampingScrollPhysics(),
+      ),
+      builder: (context, child) => PinchZoom(child: child!),
       home: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _loggedIn

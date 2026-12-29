@@ -2,14 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
+import '../utils/web_actions.dart';
+import '../widgets/image_viewer.dart';
+import '../widgets/rich_editor.dart';
 import '../widgets/skote_kit.dart';
 
-/// Dedicated clean Skote forms for:
-/// - Main Settings (no contact fields mixed in)
-/// - Contact Settings (pure contact fields)
-/// - How To Play (YouTube URL + dynamic steps list)
-/// - Slider Images (URL list + preview)
-/// - Withdraw Days (Monday-Sunday Active/Inactive)
+/// The Settings menu: Main, Contact, How To Play, Slider Images and Withdraw Day Option.
 class AdminSettingsScreen extends StatefulWidget {
   final String title;
   const AdminSettingsScreen({super.key, required this.title});
@@ -23,30 +21,41 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   bool _saving = false;
   Map<String, dynamic> _all = {};
 
-  // Main settings controllers
-  final _minDeposit = TextEditingController();
-  final _bonusMin = TextEditingController();
-  final _bonusPct = TextEditingController();
-  final _minWithdraw = TextEditingController();
-  final _upiId = TextEditingController();
-  final _marquee = TextEditingController();
-  final _withdrawMarquee = TextEditingController();
-  final _shareLink = TextEditingController();
+  // Numbers and one-line texts of the "main" group, by their key in it.
+  final Map<String, TextEditingController> _main = {
+    for (final k in [..._payKeys, ..._limits.keys, 'share_link', 'upi_id', 'manual_upi', 'marquee_text'])
+      k: TextEditingController(),
+  };
+  static const _payKeys = ['phonepe_number', 'gpay_number', 'paytm_number'];
+  static const _limits = {
+    'min_deposit': 'Minimum Deposite',
+    'max_deposit': 'Maximum Deposite',
+    'min_withdraw': 'Minimum Withdrawal',
+    'max_withdraw': 'Maximum Withdrawal',
+    'min_transfer': 'Minimum Transfer',
+    'max_transfer': 'Maximum Transfer',
+    'min_bid': 'Minimum Bid Amount',
+    'max_bid': 'Maximum Bid Amount',
+    'welcome_bonus': 'Welcome Bonus',
+  };
+  static const _defaults = {'min_deposit': 100, 'min_withdraw': 1000};
+  String _openTime = '', _closeTime = '';
 
-  // Contact settings controllers
-  final _waHome = TextEditingController();
-  final _waSupport = TextEditingController();
-  final _callNo = TextEditingController();
-  final _email = TextEditingController();
-  final _telegram = TextEditingController();
+  // Contact settings
+  final Map<String, TextEditingController> _contact = {
+    for (final k in ['whatsapp_home', 'call_number', 'telegram_url']) k: TextEditingController(),
+  };
+  final _gatewayKey = TextEditingController();
+  final _withdrawMoney = RichEditorController();
+  final _addMoney = RichEditorController();
 
   // How to play
-  final _youtubeUrl = TextEditingController();
-  final List<TextEditingController> _stepCtrls = [];
+  final _youtubeId = TextEditingController();
+  final _howToPlay = RichEditorController();
 
   // Slider images
-  final _newSlideCtrl = TextEditingController();
-  List<String> _sliders = [];
+  final _slideOrder = TextEditingController();
+  List<Map<String, dynamic>> _sliders = [];
 
   // Withdraw days
   static const _weekDays = [
@@ -77,62 +86,59 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
 
   @override
   void dispose() {
-    for (final c in [
-      _minDeposit, _bonusMin, _bonusPct, _minWithdraw, _upiId,
-      _marquee, _withdrawMarquee, _shareLink,
-      _waHome, _waSupport, _callNo, _email, _telegram,
-      _youtubeUrl, _newSlideCtrl, ..._stepCtrls,
-    ]) {
+    for (final c in [..._main.values, ..._contact.values, _gatewayKey, _youtubeId, _slideOrder]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  /// One stored settings group. PHP sends an empty one as a list, hence the type check.
+  Map<String, dynamic> _group(String key) {
+    final value = _all[key];
+    return value is Map ? Map<String, dynamic>.from(value) : {};
+  }
+
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await AdminApi.instance.get('/settings');
-      if (res is Map<String, dynamic>) {
-        _all = res;
-        final main = Map<String, dynamic>.from((res['main'] as Map?) ?? {});
-        _minDeposit.text = '${main['min_deposit'] ?? 100}';
-        _bonusMin.text = '${main['bonus_min_deposit'] ?? 2000}';
-        _bonusPct.text = '${main['bonus_percent'] ?? 5}';
-        _minWithdraw.text = '${main['min_withdraw'] ?? 1000}';
-        _upiId.text = '${main['upi_id'] ?? ''}';
-        _marquee.text = '${main['marquee_text'] ?? ''}';
-        _withdrawMarquee.text = '${main['withdraw_marquee'] ?? ''}';
-        _shareLink.text = '${main['share_link'] ?? ''}';
+      if (_mode == 'sliders') {
+        final rows = await AdminApi.instance.get('/admin/sliders');
+        _sliders = [for (final r in rows as List) Map<String, dynamic>.from(r as Map)];
+        return;
+      }
+      final res = await AdminApi.instance.get('/admin/settings');
+      _all = res is Map<String, dynamic> ? res : {};
 
-        final contact = Map<String, dynamic>.from((res['contact'] as Map?) ?? {});
-        _waHome.text = '${contact['whatsapp_home'] ?? ''}';
-        _waSupport.text = '${contact['whatsapp_support'] ?? ''}';
-        _callNo.text = '${contact['call_number'] ?? ''}';
-        _email.text = '${contact['email'] ?? ''}';
-        _telegram.text = '${contact['telegram_url'] ?? ''}';
+      final main = _group('main');
+      for (final f in _main.entries) {
+        f.value.text = '${main[f.key] ?? _defaults[f.key] ?? ''}';
+      }
+      _openTime = _to24(main['withdraw_open_time']);
+      _closeTime = _to24(main['withdraw_close_time']);
+      // Older saves hold only the app's one-line version, with items separated by wide gaps.
+      _withdrawMoney.load(
+        html: main['withdraw_html'] as String?,
+        lines: '${main['withdraw_marquee'] ?? ''}'.split(RegExp(r'\s{3,}|\n')),
+      );
+      _addMoney.load(html: main['add_money_html'] as String?, lines: const []);
 
-        final how = Map<String, dynamic>.from((res['how_to_play'] as Map?) ?? {});
-        _youtubeUrl.text = '${how['youtube_url'] ?? ''}';
-        for (final c in _stepCtrls) {
-          c.dispose();
-        }
-        _stepCtrls.clear();
-        final steps = (how['steps'] as List?) ?? [];
-        if (steps.isEmpty) {
-          _stepCtrls.add(TextEditingController());
-        } else {
-          for (final s in steps) {
-            _stepCtrls.add(TextEditingController(text: '$s'));
-          }
-        }
+      final contact = _group('contact');
+      for (final f in _contact.entries) {
+        f.value.text = '${contact[f.key] ?? ''}';
+      }
+      _gatewayKey.text = '${_group('gateway')['paypayment_key'] ?? ''}';
 
-        final sl = Map<String, dynamic>.from((res['sliders'] as Map?) ?? {});
-        _sliders = ((sl['images'] as List?) ?? []).map((e) => '$e').toList();
+      final how = _group('how_to_play');
+      _youtubeId.text = _videoId('${how['youtube_url'] ?? ''}') ?? '';
+      _howToPlay.load(
+        html: how['html'] as String?,
+        lines: ((how['steps'] as List?) ?? []).map((e) => '$e'),
+      );
 
-        final wd = Map<String, dynamic>.from((res['withdraw_days'] as Map?) ?? {});
-        for (final d in _weekDays) {
-          _daysEnabled[d] = wd[d] != false && wd[d] != 0;
-        }
+      final days = _group('withdraw_days');
+      final closed = days.isEmpty ? (main['withdraw_closed_days'] as List?) ?? const [] : const [];
+      for (final d in _weekDays) {
+        _daysEnabled[d] = days[d] != false && days[d] != 0 && !closed.contains(d);
       }
     } catch (e) {
       _toast('$e');
@@ -141,13 +147,29 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
     }
   }
 
-  Future<void> _save(String key, Map<String, dynamic> value) async {
+  /// "04:00 PM" as "16:00:00"; empty when unset or unreadable.
+  static String _to24(Object? value) {
+    final m = RegExp(r'^\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp])?').firstMatch('${value ?? ''}');
+    if (m == null) return '';
+    var hour = int.parse(m[1]!);
+    if (m[3] != null) hour = hour % 12 + (m[3]!.toLowerCase() == 'p' ? 12 : 0);
+    return '${'$hour'.padLeft(2, '0')}:${m[2]}:00';
+  }
+
+  static String _to12(String value) => value.isEmpty ? '' : fmtTime('2000-01-01 $value').replaceAll('\u00A0', ' ');
+
+  /// The id in a YouTube link, or the text itself when it already is one.
+  static String? _videoId(String text) =>
+      RegExp(r'(?:youtu\.be/|[?&]v=|/embed/|/shorts/|/live/)([\w-]{11})(?![\w-])').firstMatch(text)?[1] ??
+      RegExp(r'^[\w-]{11}$').firstMatch(text.trim())?[0];
+
+  /// Saves each setting group in turn, then reloads.
+  Future<void> _save(Map<String, Map<String, dynamic>> groups) async {
     setState(() => _saving = true);
     try {
-      await AdminApi.instance.put('/admin/settings', {
-        'setting_key': key,
-        'value': value,
-      });
+      for (final g in groups.entries) {
+        await AdminApi.instance.put('/admin/settings', {'setting_key': g.key, 'value': g.value});
+      }
       _toast('${widget.title} saved successfully');
       await _load();
     } catch (e) {
@@ -156,6 +178,35 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
       if (mounted) setState(() => _saving = false);
     }
   }
+
+  /// The stored group with [changes] applied, so keys this screen does not show are kept.
+  Map<String, dynamic> _merged(String key, Map<String, dynamic> changes) => {..._group(key), ...changes};
+
+  /// Parsed values of [fields] (key: label), or null after telling the user which one is wrong.
+  /// Empty counts as 0, which means "no limit".
+  Map<String, int>? _numbers(Map<String, String> fields) {
+    final out = <String, int>{};
+    for (final f in fields.entries) {
+      final text = _main[f.key]!.text.trim();
+      final value = text.isEmpty ? 0 : num.tryParse(text)?.toInt();
+      if (value == null || value < 0) {
+        _toast('Enter a valid number for ${f.value}');
+        return null;
+      }
+      out[f.key] = value;
+    }
+    for (final k in ['deposit', 'withdraw', 'transfer', 'bid']) {
+      final max = out['max_$k'] ?? 0;
+      if (max > 0 && max < (out['min_$k'] ?? 0)) {
+        _toast('${fields['max_$k']} must not be less than ${fields['min_$k']}');
+        return null;
+      }
+    }
+    return out;
+  }
+
+  Map<String, dynamic> _texts(Map<String, TextEditingController> from, Iterable<String> keys) =>
+      {for (final k in keys) k: from[k]!.text.trim()};
 
   void _toast(String msg) {
     if (!mounted) return;
@@ -181,196 +232,311 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   }
 
   Widget _buildMainSettingsForm() {
-    return _card(
+    Widget pay(String key, String label, String hint) =>
+        Padding(padding: const EdgeInsets.only(bottom: 16), child: _field(label, _main[key]!, hint: hint));
+    Widget time(String label, String value, ValueChanged<String> onChanged) => SkField.form(
+          label,
+          SkTime(value: value, onChanged: (v) => setState(() => onChanged(v))),
+          labelWidth: 134,
+        );
+    return SkFormCard(sections: [
       [
-        _columns(4, [
-          _field('Minimum Deposit (₹)', _minDeposit, number: true),
-          _field('Minimum Withdraw (₹)', _minWithdraw, number: true),
-          _field('Bonus Min Deposit (₹)', _bonusMin, number: true),
-          _field('Bonus Percent (%)', _bonusPct, number: true),
-          _field('UPI ID (for QR / Auto Pay)', _upiId),
-          _field('App Share Link', _shareLink),
-        ]),
-        const SizedBox(height: 16),
-        _field('Home Marquee Text', _marquee, maxLines: 2),
-        const SizedBox(height: 16),
-        _field('Withdraw Screen Marquee Text', _withdrawMarquee, maxLines: 2),
-        const SizedBox(height: 18),
+        pay('phonepe_number', 'PHONEPE NUMBER', 'Enter PHONEPE NUMBER'),
+        pay('gpay_number', 'GOOGLE PAY NUMBER', 'Enter GOOGLE PAY Number'),
+        pay('paytm_number', 'PAYTM NUMBER', 'Enter PAYTM NUMBER'),
+        _saveButton(() => _save({'main': _merged('main', _texts(_main, _payKeys))})),
+      ],
+      [
+        SkGrid(
+          align: WrapCrossAlignment.start,
+          cols: [
+            for (final f in _limits.entries) SkCol(4, _field(f.value, _main[f.key]!, number: true, hint: '0')),
+            SkCol(3, time('Withdraw Open Time', _openTime, (v) => _openTime = v)),
+            SkCol(3, time('Withdraw Close Time', _closeTime, (v) => _closeTime = v)),
+            SkCol(6, _field('Website & Share Button Link', _main['share_link']!, hint: 'Enter Website Link')),
+          ],
+        ),
+        const SizedBox(height: 15.5),
         _saveButton(() {
-          final existing = Map<String, dynamic>.from((_all['main'] as Map?) ?? {});
-          existing.addAll({
-            'min_deposit': int.tryParse(_minDeposit.text.trim()) ?? 100,
-            'min_withdraw': int.tryParse(_minWithdraw.text.trim()) ?? 1000,
-            'bonus_min_deposit': int.tryParse(_bonusMin.text.trim()) ?? 2000,
-            'bonus_percent': int.tryParse(_bonusPct.text.trim()) ?? 5,
-            'upi_id': _upiId.text.trim(),
-            'share_link': _shareLink.text.trim(),
-            'marquee_text': _marquee.text.trim(),
-            'withdraw_marquee': _withdrawMarquee.text.trim(),
+          final numbers = _numbers(_limits);
+          if (numbers == null) return;
+          _save({
+            'main': _merged('main', {
+              ...numbers,
+              'withdraw_open_time': _to12(_openTime),
+              'withdraw_close_time': _to12(_closeTime),
+              ..._texts(_main, ['share_link']),
+            }),
           });
-          _save('main', existing);
         }),
       ],
-    );
+    ]);
   }
 
   Widget _buildContactForm() {
-    return _card(
+    return SkFormCard(sections: [
       [
-        _columns(4, [
-          _field('WhatsApp Number (Home)', _waHome, number: true),
-          _field('WhatsApp Number (Support)', _waSupport, number: true),
-          _field('Call / Helpline Number', _callNo, number: true),
-          _field('Support Email', _email),
-          _field('Telegram Channel URL', _telegram),
-        ]),
-        const SizedBox(height: 18),
-        _saveButton(() {
-          final existing = Map<String, dynamic>.from((_all['contact'] as Map?) ?? {});
-          existing.addAll({
-            'whatsapp_home': _waHome.text.trim(),
-            'whatsapp_support': _waSupport.text.trim(),
-            'call_number': _callNo.text.trim(),
-            'email': _email.text.trim(),
-            'telegram_url': _telegram.text.trim(),
-          });
-          _save('contact', existing);
-        }),
-      ],
-    );
-  }
-
-  Widget _buildHowToPlayForm() {
-    return _card(
-      [
-        _field('Youtube Video URL ( How To Play )', _youtubeUrl),
-        const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text('How to Play Content', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-            SkButton('Add Step',
-                small: true, onPressed: () => setState(() => _stepCtrls.add(TextEditingController()))),
+        SkGrid(
+          align: WrapCrossAlignment.start,
+          cols: [
+            SkCol(4, _field('Mobile Number', _contact['call_number']!, bold: true, hint: 'Enter Mobile Number')),
+            SkCol(4, _field('WhatsApp Number', _contact['whatsapp_home']!, bold: true, hint: 'Enter WhatsApp Number')),
+            SkCol(4, _field('Telegram', _contact['telegram_url']!, bold: true, hint: 'Enter Telegram Link')),
+            SkCol(6, _field('UPI Id', _main['upi_id']!, bold: true, hint: 'Enter UPI Id')),
+            SkCol(6, _field('Dashboard', _main['marquee_text']!, bold: true, hint: 'Enter Dashboard Text')),
+            SkCol(
+              6,
+              _field('Manual UPI ( IF You FIll This Manual Deposit Start Automatically)', _main['manual_upi']!,
+                  bold: true, hint: 'Enter Manual UPI'),
+            ),
+            SkCol(
+              6,
+              _field('Payment Gateway (Paypayment.site)', _gatewayKey, bold: true, hint: 'Enter Gateway Key'),
+            ),
+            SkCol(6, SkField.form('Withdraw Money (Optional)', RichEditor(_withdrawMoney), bold: true)),
+            SkCol(6, SkField.form('Add Money', RichEditor(_addMoney), bold: true)),
           ],
         ),
-        const SizedBox(height: 8),
-        for (var i = 0; i < _stepCtrls.length; i++) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+        const SizedBox(height: 15.5),
+        _saveButton(() => _save({
+              'contact': _merged('contact', _texts(_contact, ['whatsapp_home', 'call_number', 'telegram_url'])),
+              'main': _merged('main', {
+                ..._texts(_main, ['upi_id', 'marquee_text', 'manual_upi']),
+                'withdraw_html': _withdrawMoney.html,
+                // The app scrolls this as a single line.
+                'withdraw_marquee': _lines(_withdrawMoney).join('   '),
+                'add_money_html': _addMoney.html,
+                'add_money_text': _lines(_addMoney).join('\n'),
+              }),
+              'gateway': _merged('gateway', {'paypayment_key': _gatewayKey.text.trim()}),
+            })),
+      ],
+    ]);
+  }
+
+  static List<String> _lines(RichEditorController c) =>
+      (c.text ?? '').split('\n').where((l) => l.trim().isNotEmpty).toList();
+
+  Widget _buildHowToPlayForm() {
+    return SkFormCard(bottom: 20, sections: [
+      [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: _field('Step ${i + 1}', _stepCtrls[i])),
-              const SizedBox(width: 8),
-              SkButton(
-                'Delete',
-                outline: true,
-                color: AppColors.danger,
-                onPressed: _stepCtrls.length <= 1
-                    ? null
-                    : () => setState(() {
-                          _stepCtrls[i].dispose();
-                          _stepCtrls.removeAt(i);
-                        }),
-              ),
+              SkField.form('How to Play Content', RichEditor(_howToPlay), bold: true),
+              const SizedBox(height: 16),
+              SkGrid(cols: [
+                SkCol(
+                  4,
+                  SkField.form(
+                    'Youtube Video ID ( How To Play )',
+                    SkInput(_youtubeId, hint: 'Enter only youtube video ID'),
+                    bold: true,
+                    labelWidth: 180,
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 15.5),
+              _saveButton(() {
+                final typed = _youtubeId.text.trim();
+                final id = _videoId(typed);
+                if (typed.isNotEmpty && id == null) {
+                  _toast('Enter a valid youtube video ID');
+                  return;
+                }
+                // Without a video the app's button keeps opening the saved channel, if there is one.
+                final saved = '${_group('how_to_play')['youtube_url'] ?? ''}';
+                final channel = saved.isEmpty || _videoId(saved) != null ? 'https://www.youtube.com' : saved;
+                _save({
+                  'how_to_play': _merged('how_to_play', {
+                    'html': _howToPlay.html,
+                    // One line per step, which is how the app lists them.
+                    'steps': _lines(_howToPlay),
+                    'youtube_url': id == null ? channel : 'https://www.youtube.com/watch?v=$id',
+                  }),
+                });
+              }),
             ],
           ),
-          const SizedBox(height: 10),
-        ],
-        const SizedBox(height: 12),
-        _saveButton(() {
-          final steps = _stepCtrls.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
-          _save('how_to_play', {
-            'youtube_url': _youtubeUrl.text.trim(),
-            'steps': steps,
-          });
-        }),
+        ),
       ],
-    );
+    ]);
   }
 
   Widget _buildSlidersForm() {
+    Widget action(String label, Color color, VoidCallback onTap) =>
+        SkButton(label, size: SkSize.tiny, outline: true, color: color, onPressed: _saving ? null : onTap);
     return SkCard(
-      title: 'Slider Image List',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SkGrid(cols: [
-            SkCol(8, _field('Image URL (https://...)', _newSlideCtrl)),
-            SkCol(
-              3,
-              SkButton('Add Slider Image', block: true, onPressed: () {
-                final url = _newSlideCtrl.text.trim();
-                if (url.isEmpty) return;
-                setState(() {
-                  _sliders.add(url);
-                  _newSlideCtrl.clear();
-                });
-              }),
-            ),
-          ]),
-          const SizedBox(height: 20),
-          SkTable(
-            minWidth: 520,
-            headers: const ['#', 'Slider Image', 'Image URL', 'Action'],
-            empty: 'No slider images added yet',
-            rows: [
-              for (final (i, url) in _sliders.indexed)
-                [
-                  '${i + 1}',
-                  SizedBox(
-                    width: 120,
-                    height: 44,
-                    child: Image.network(
-                      url,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          const Icon(Icons.broken_image_outlined, color: AppColors.textMuted),
-                    ),
-                  ),
-                  url,
-                  SkButton('Delete',
-                      small: true,
-                      outline: true,
-                      color: AppColors.danger,
-                      onPressed: () => setState(() => _sliders.removeAt(i))),
-                ],
+      title: 'Game Name List',
+      trailing: SkButton('Add Slider Image', size: SkSize.small, onPressed: _saving ? null : _openSliderDrawer),
+      titleGap: 7.5,
+      bottom: 36,
+      child: SkTable(
+        headers: const ['#', 'Slider Image', 'Display Order', 'Creation Date', 'Status', 'Action'],
+        rows: [
+          for (final (i, s) in _sliders.indexed)
+            [
+              '${i + 1}',
+              _thumbnail(AdminApi.fileUrl('${s['image']}')),
+              '${s['display_order']}',
+              '${s['created_at']}'.split(' ').first,
+              SkBadge(s['is_active'] == true ? 'Active' : 'Inactive', AppColors.danger),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                s['is_active'] == true
+                    ? action('Inactivate', AppColors.danger, () => _toggleSlider(s))
+                    : action('Active', AppColors.success, () => _toggleSlider(s)),
+                const SizedBox(width: 4),
+                action('Delete', AppColors.danger, () => _deleteSlider(s)),
+              ]),
             ],
-          ),
-          const SizedBox(height: 20),
-          _saveButton(() => _save('sliders', {'images': _sliders})),
         ],
       ),
     );
   }
 
-  Widget _buildWithdrawDaysForm() {
-    return _card([
-      for (final d in _weekDays)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 280),
-            child: SkField(
-              d,
-              SkSelect<bool>(
-                value: _daysEnabled[d] ?? true,
-                items: const [(true, 'Active'), (false, 'Inactive')],
-                onChanged: (v) => setState(() => _daysEnabled[d] = v ?? false),
+  Widget _thumbnail(String url) => Tooltip(
+        message: 'View image',
+        child: InkWell(
+          onTap: () => showImageViewer(context, url),
+          child: Stack(clipBehavior: Clip.none, children: [
+            // The reference shows the images as a bulleted list hanging into the cell's margin.
+            const Positioned(
+              left: -13,
+              top: 7,
+              child: CircleAvatar(radius: 2.2, backgroundColor: AppColors.textDark),
+            ),
+            SizedBox(
+              width: 50,
+              height: 18.5,
+              child: Image.network(
+                url,
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (_, __, ___) =>
+                    const Icon(Icons.broken_image_outlined, size: 18, color: AppColors.textMuted),
               ),
             ),
-          ),
+          ]),
         ),
-      _saveButton(() => _save('withdraw_days', Map<String, dynamic>.from(_daysEnabled))),
+      );
+
+  Future<void> _openSliderDrawer() {
+    _slideOrder.clear();
+    PickedImage? file;
+    return showSkDrawer(
+      context,
+      title: 'Add Slider Image',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDrawer) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SkField(
+              'Slider Image',
+              SkFile(
+                name: file?.name,
+                onTap: () async {
+                  try {
+                    final picked = await pickImage();
+                    if (picked != null && ctx.mounted) setDrawer(() => file = picked);
+                  } catch (e) {
+                    _toast('$e'.replaceFirst('Error: ', ''));
+                  }
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
+            SkField('Display Order', SkInput(_slideOrder, number: true, hint: 'Enter Image Display Order')),
+            const SizedBox(height: 16),
+            Row(children: [
+              SkButton('Submit', onPressed: () {
+                final image = file;
+                final order = _slideOrder.text.trim();
+                if (image == null) {
+                  _toast('Choose a slider image');
+                } else if (order.isNotEmpty && int.tryParse(order) == null) {
+                  _toast('Enter a valid display order');
+                } else {
+                  Navigator.of(ctx).pop();
+                  _changeSliders(
+                    'Slider image added',
+                    () => AdminApi.instance.upload(
+                      '/admin/sliders',
+                      field: 'image',
+                      filename: image.name,
+                      bytes: image.bytes,
+                      fields: {'display_order': order},
+                    ),
+                  );
+                }
+              }),
+              const SizedBox(width: 8),
+              SkButton('Reset', color: AppColors.danger, onPressed: () {
+                _slideOrder.clear();
+                setDrawer(() => file = null);
+              }),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _changeSliders(String done, Future<dynamic> Function() request) async {
+    setState(() => _saving = true);
+    try {
+      await request();
+      _toast(done);
+      await _load();
+    } catch (e) {
+      _toast('$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _toggleSlider(Map<String, dynamic> s) =>
+      _changeSliders('Slider image updated', () => AdminApi.instance.patch('/admin/sliders/${s['id']}/toggle'));
+
+  Future<void> _deleteSlider(Map<String, dynamic> s) async {
+    final ok = await skConfirm(
+      context,
+      title: 'Delete Slider Image',
+      message: 'Are you sure you want to delete this slider image?',
+      color: AppColors.danger,
+    );
+    if (ok) await _changeSliders('Slider image deleted', () => AdminApi.instance.delete('/admin/sliders/${s['id']}'));
+  }
+
+  Widget _buildWithdrawDaysForm() {
+    return SkFormCard(sections: [
+      [
+        for (final d in _weekDays)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 32),
+            child: SkGrid(cols: [
+              SkCol(
+                4,
+                SkField.form(
+                  d,
+                  SkSelect<bool>(
+                    value: _daysEnabled[d] ?? true,
+                    items: const [(true, 'Active'), (false, 'Inactive')],
+                    onChanged: (v) => setState(() => _daysEnabled[d] = v ?? false),
+                  ),
+                  bold: true,
+                ),
+              ),
+            ]),
+          ),
+        _saveButton(() => _save({'withdraw_days': Map<String, dynamic>.from(_daysEnabled)})),
+      ],
     ]);
   }
 
-  Widget _card(List<Widget> children) => SkCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
-      );
-
-  Widget _columns(int span, List<Widget> fields) => SkGrid(cols: [for (final f in fields) SkCol(span, f)]);
-
-  Widget _field(String label, TextEditingController ctrl, {bool number = false, int maxLines = 1}) =>
-      SkField(label, SkInput(ctrl, number: number, maxLines: maxLines));
+  Widget _field(String label, TextEditingController ctrl, {bool number = false, bool bold = false, String? hint}) =>
+      SkField.form(label, SkInput(ctrl, number: number, hint: hint), bold: bold);
 
   Widget _saveButton(VoidCallback onPressed) =>
       SkButton(_saving ? 'Saving...' : 'Submit', onPressed: _saving ? null : onPressed);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/static_dashboard_data.dart';
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_zoom.dart';
 import '../widgets/dashboard_cards.dart';
 import '../widgets/dashboard_sections.dart';
 import '../widgets/sidebar_menu.dart';
@@ -25,7 +26,6 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String _activeMenu = 'Dashboard';
   String _userFilter = 'all';
   int? _selectedUserId;
@@ -34,6 +34,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String? _moduleStatus;
   String? _moduleMode;
   bool _sidebarCollapsed = false;
+
+  /// Below the desktop width the menu slides over the page instead of sitting beside it.
+  bool _menuOpen = false;
 
   bool _loading = true;
   Map<String, dynamic> _kpis = const {};
@@ -86,6 +89,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   void _selectMenu(String title) {
     setState(() {
+      // Choosing the open page again reloads it, like following the link again.
+      if (_activeMenu == title) _refreshTick++;
       _activeMenu = title;
       _selectedUserId = null;
       _moduleDate = null;
@@ -106,84 +111,93 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= 992;
+    final isDesktop = MediaQuery.sizeOf(context).width >= 992;
+    final sidebar = SidebarMenu(
+      activeTitle: _activeMenu,
+      overdueResults: _overdueResultsCount,
+      onSelect: (title) {
+        _menuOpen = false;
+        _selectMenu(title);
+      },
+    );
+    final header = TopHeader(
+      compact: !isDesktop,
+      onMenuTap: () => setState(() => isDesktop ? _sidebarCollapsed = !_sidebarCollapsed : _menuOpen = !_menuOpen),
+      onHomeTap: () => _selectMenu('Dashboard'),
+      onChangePasswordTap: () => _selectMenu('Change Password'),
+    );
 
+    if (isDesktop) {
+      return Scaffold(
+        backgroundColor: AppColors.pageBg,
+        body: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!_sidebarCollapsed) sidebar,
+            Expanded(child: Column(children: [header, Expanded(child: _buildPage())])),
+          ],
+        ),
+      );
+    }
     return Scaffold(
-      key: _scaffoldKey,
       backgroundColor: AppColors.pageBg,
-      drawer: isDesktop
-          ? null
-          : Drawer(
-              width: 250,
-              child: SidebarMenu(
-                activeTitle: _activeMenu,
-                onSelect: (title) {
-                  _selectMenu(title);
-                  Navigator.of(context).pop();
-                },
-              ),
-            ),
-      body: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (isDesktop && !_sidebarCollapsed) SidebarMenu(activeTitle: _activeMenu, onSelect: _selectMenu),
-          Expanded(
-            child: Column(
-              children: [
-                TopHeader(
-                  onMenuTap: () {
-                    if (isDesktop) {
-                      setState(() => _sidebarCollapsed = !_sidebarCollapsed);
-                    } else {
-                      _scaffoldKey.currentState?.openDrawer();
-                    }
-                  },
-                  onHomeTap: () => _selectMenu('Dashboard'),
-                  onChangePasswordTap: () => _selectMenu('Change Password'),
-                  onRefreshTap: _refresh,
-                ),
-                Expanded(
-                  child: RefreshIndicator(
-                    color: AppColors.primary,
-                    onRefresh: _refresh,
-                    child: CustomScrollView(
-                      // New page, new scroll position.
-                      key: ValueKey('$_activeMenu|$_selectedUserId'),
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      slivers: [
-                        SliverPadding(
-                          padding: EdgeInsets.all(screenWidth < 600 ? 12 : kGap),
-                          sliver: SliverToBoxAdapter(child: _buildActiveScreen()),
-                        ),
-                        SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: Container(
-                              width: double.infinity,
-                              height: 60,
-                              color: AppColors.footerBg,
-                              padding: const EdgeInsets.symmetric(horizontal: kGap),
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                '${DateTime.now().year} © Sara777.',
-                                style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+      body: Stack(children: [
+        Positioned.fill(top: 70, child: _buildPage()),
+        if (_menuOpen)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _menuOpen = false),
             ),
           ),
-        ],
-      ),
+        AnimatedPositioned(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          left: _menuOpen ? 0 : -250,
+          top: 0,
+          bottom: 0,
+          child: ExcludeFocus(excluding: !_menuOpen, child: sidebar),
+        ),
+        // Over the menu, whose first item starts below it.
+        Positioned(left: 0, right: 0, top: 0, child: header),
+      ]),
     );
   }
+
+  Widget _buildPage() => RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: _refresh,
+        // Pulling down while zoomed moves the view.
+        notificationPredicate: (n) => n.depth == 0 && !PinchZoom.active.value,
+        child: CustomScrollView(
+          // New page, new scroll position.
+          key: ValueKey('$_activeMenu|$_selectedUserId'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.all(kGap),
+              sliver: SliverToBoxAdapter(child: _buildActiveScreen()),
+            ),
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Container(
+                  width: double.infinity,
+                  height: 60,
+                  color: AppColors.footerBg,
+                  padding: const EdgeInsets.symmetric(horizontal: kGap),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${DateTime.now().year} ©Sara777.',
+                    style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 
   void _openUsersFiltered(String filter) {
     setState(() {
@@ -209,6 +223,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
     }
 
+    final category = StaticDashboardData.categoryOf(_activeMenu);
     switch (_activeMenu) {
       case 'Dashboard':
         return _buildDashboardContent();
@@ -222,13 +237,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
       case 'Declare Result':
       case 'Galidesawar Declare Result':
-        return DeclareResultScreen(
-          key: ValueKey('declare_${_activeMenu}_$_refreshTick'),
-        );
+      case 'Starline Declare Result':
+        return DeclareResultScreen(key: ValueKey('declare_${_activeMenu}_$_refreshTick'), category: category);
       case 'Customer Sell Report':
         return CustomerSellReportScreen(key: ValueKey('sell_$_refreshTick'));
       case 'Winning Prediction':
-        return WinningPredictionScreen(key: ValueKey('predict_$_refreshTick'));
+      case 'Galidesawar Winning Prediction':
+      case 'Starline Winning Prediction':
+        return WinningPredictionScreen(key: ValueKey('predict_${_activeMenu}_$_refreshTick'), category: category);
       case 'Game Numbers':
         return GameNumbersScreen(key: ValueKey('gnum_$_refreshTick'));
       case 'Main Settings':
@@ -244,6 +260,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return GenericModuleScreen(
           key: ValueKey('$_activeMenu|${_moduleDate ?? ''}|${_moduleStatus ?? ''}|${_moduleMode ?? ''}|$_refreshTick'),
           title: _activeMenu,
+          category: category,
           onOpenUser: _openUserDetail,
           initialDate: _moduleDate,
           initialStatus: _moduleStatus,
@@ -265,6 +282,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        const SizedBox(height: 20),
         SkPageTitle(
           title: 'Dashboard',
           parent: 'Dashboards',
@@ -276,7 +294,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 )
               : null,
         ),
-        if (_overdueResultsCount > 0) ...[_buildOverdueAlert(), const SizedBox(height: kGap)],
         WelcomeBannerCard(
           approvedUsers: int.tryParse('${_kpis['approved_users'] ?? _kpis['users'] ?? 0}') ?? 0,
           unapprovedUsers: int.tryParse(kpi('unapproved_users')) ?? 0,
@@ -284,9 +301,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           onUnapprovedTap: () => _openUsersFiltered('unapproved'),
         ),
         const SizedBox(height: kGap),
-        _equalRows(
+        _cardRows(
           gap: kGap,
-          columnsFor: (w) => w < 440 ? 1 : (w < 640 ? 2 : (w < 820 ? 3 : 4)),
+          columns: isPhone(context) ? 1 : 4,
           children: [
             for (final k in kpis)
               KpiStatCard(
@@ -305,9 +322,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           },
         ),
         const SizedBox(height: kGap),
-        _equalRows(
+        _cardRows(
           gap: 16,
-          columnsFor: (w) => w < 440 ? 2 : (w < 640 ? 3 : 5),
+          columns: isPhone(context) ? 1 : 5,
           children: [
             for (var i = 0; i < 10; i++)
               SingleAnkCard(
@@ -317,7 +334,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
           ],
         ),
-        const SizedBox(height: kGap),
+        const SizedBox(height: 16),
         GameReportFilterCard(
           markets: _markets,
           onApply: (date, marketId) {
@@ -344,58 +361,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildOverdueAlert() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFDE1E1),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: const Color(0xFFFCD2D2)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '$_overdueResultsCount game session(s) passed scheduled time without a declared result.',
-              style: const TextStyle(fontSize: 13, color: Color(0xFF924040)),
-            ),
-          ),
-          const SizedBox(width: 12),
-          SkButton('Declare Now', small: true, color: AppColors.danger, onPressed: () => _selectMenu('Declare Result')),
-        ],
-      ),
-    );
-  }
-
-  /// Grid whose cards share the height of the tallest card in their row.
-  Widget _equalRows({
-    required double gap,
-    required int Function(double width) columnsFor,
-    required List<Widget> children,
-  }) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final cols = columnsFor(c.maxWidth);
-        return Column(
-          children: [
-            for (var i = 0; i < children.length; i += cols) ...[
-              if (i > 0) SizedBox(height: gap),
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var j = 0; j < cols; j++) ...[
-                      if (j > 0) SizedBox(width: gap),
-                      Expanded(child: i + j < children.length ? children[i + j] : const SizedBox.shrink()),
-                    ],
-                  ],
-                ),
-              ),
+  Widget _cardRows({required double gap, required int columns, required List<Widget> children}) {
+    return Column(
+      children: [
+        for (var i = 0; i < children.length; i += columns) ...[
+          if (i > 0) SizedBox(height: gap),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var j = 0; j < columns; j++) ...[
+                if (j > 0) SizedBox(width: gap),
+                Expanded(child: i + j < children.length ? children[i + j] : const SizedBox.shrink()),
+              ],
             ],
-          ],
-        );
-      },
+          ),
+        ],
+      ],
     );
   }
 }

@@ -23,6 +23,10 @@ class AppSession extends GetxController {
 
   final markets = <Map<String, dynamic>>[].obs;
   final rates = <Map<String, dynamic>>[].obs;
+  /// Starline and Galidesawar games and rates, by category ('starline', 'gali').
+  final sideMarkets = <String, List<Map<String, dynamic>>>{}.obs;
+  final sideRates = <String, List<Map<String, dynamic>>>{}.obs;
+
   final settings = <String, dynamic>{}.obs;
   final marketsLoading = false.obs;
 
@@ -128,6 +132,19 @@ class AppSession extends GetxController {
     } catch (_) {}
   }
 
+  /// Throws when the server cannot be reached, so the screen can say so.
+  Future<void> fetchSideMarkets(String category) async {
+    final data = await api.get('/markets', query: {'category': category});
+    if (data is List) sideMarkets[category] = data.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> fetchSideRates(String category) async {
+    try {
+      final data = await api.get('/rates', query: {'category': category});
+      if (data is List) sideRates[category] = data.cast<Map<String, dynamic>>();
+    } catch (_) {}
+  }
+
   Future<void> fetchSettings() async {
     try {
       final data = await api.get('/settings');
@@ -196,8 +213,8 @@ class AppSession extends GetxController {
     ];
   }
 
-  int minBidFor(String modeKey) {
-    for (final r in rates) {
+  int minBidFor(String modeKey, {String category = 'main'}) {
+    for (final r in category == 'main' ? rates : sideRates[category] ?? const <Map<String, dynamic>>[]) {
       if (r['mode_key'] == modeKey) {
         return (double.tryParse('${r['min_bid'] ?? 10}') ?? 10).round();
       }

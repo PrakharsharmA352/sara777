@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../data/static_dashboard_data.dart';
@@ -22,76 +24,88 @@ class WelcomeBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final narrow = MediaQuery.of(context).size.width < 600;
-    final bannerHeight = narrow ? 124.0 : 187.0;
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = c.maxWidth;
+        final phone = isPhone(context);
+        // The artwork fills 5 of 12 columns, and the banner is as tall as the artwork.
+        final artWidth = w * 5 / 12 - 15;
+        final artHeight = artWidth * 672 / 1038;
+        // On a phone the greeting is taller than the artwork.
+        final banner = phone ? math.max(artHeight, 95.0) : artHeight + 0.9;
+        final column = phone ? (w - 16) / 2 : (w - 16) / 3;
+        final statTop = banner + (phone ? 121.5 : 25);
 
-    return Container(
-      decoration: skoteCardDecoration(),
-      clipBehavior: Clip.antiAlias,
-      height: bannerHeight + (narrow ? 132 : 142),
-      child: Stack(
-        children: [
-          Container(height: bannerHeight, color: AppColors.softPrimary),
-          Positioned(
-            right: narrow ? 6 : 14,
-            top: narrow ? 26 : 18,
-            height: bannerHeight - (narrow ? 26 : 18),
-            child: Image.asset(
-              'assets/images/profile-img.png',
-              fit: BoxFit.fitHeight,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-            ),
-          ),
-          const Positioned(
-            left: 16,
-            top: 16,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Welcome Back !',
-                  style: TextStyle(color: AppColors.primary, fontSize: 16.25, fontWeight: FontWeight.w500),
+        return Container(
+          height: banner + 191,
+          decoration: skoteCardDecoration(),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            children: [
+              Container(height: banner, color: AppColors.softPrimary),
+              Positioned(
+                right: 0,
+                top: banner - artHeight,
+                width: artWidth,
+                height: artHeight,
+                child: Image.asset(
+                  'assets/images/profile-img.png',
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
-                SizedBox(height: 5),
-                Text('Admin Dashboard', style: TextStyle(color: AppColors.primary, fontSize: 13)),
-              ],
-            ),
-          ),
-          Positioned(
-            left: 20,
-            top: bannerHeight - 26,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(color: Color(0xFFF6F6F6), shape: BoxShape.circle),
-                  child: const CircleAvatar(
-                    radius: 32,
-                    backgroundColor: AppColors.softPrimary,
-                    backgroundImage: AssetImage('assets/images/avatar-1.jpg'),
-                  ),
+              ),
+              const Positioned(
+                left: 16,
+                top: 17.5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Welcome Back !',
+                      style: TextStyle(
+                          color: AppColors.primary, fontSize: 16.25, height: 1.2, fontWeight: FontWeight.w500),
+                    ),
+                    SizedBox(height: 7),
+                    Text('Admin Dashboard', style: TextStyle(color: AppColors.primary, fontSize: 13, height: 1.5)),
+                  ],
                 ),
-                const SizedBox(height: 30),
-                const Text('Admin', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-              ],
-            ),
+              ),
+              Positioned(
+                left: 20,
+                top: banner - 26,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(color: Color(0xFFF6F6F6), shape: BoxShape.circle),
+                      child: const CircleAvatar(
+                        radius: 32,
+                        backgroundColor: AppColors.softPrimary,
+                        backgroundImage: AssetImage('assets/images/avatar-1.jpg'),
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+                    const Text('Admin', style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.textMuted)),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: phone ? 20 : column + 20,
+                top: statTop,
+                width: column - 20,
+                child: _stat('$approvedUsers', 'Approved Users', onApprovedTap),
+              ),
+              Positioned(
+                left: phone ? column + 20 : column * 2 + 20,
+                top: statTop,
+                width: column - 20,
+                child: _stat('$unapprovedUsers', 'Unapproved Users', onUnapprovedTap),
+              ),
+            ],
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: bannerHeight + 22,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Spacer(flex: 35),
-                Expanded(flex: 33, child: _stat('$approvedUsers', 'Approved Users', onApprovedTap)),
-                Expanded(flex: 32, child: _stat('$unapprovedUsers', 'Unapproved Users', onUnapprovedTap)),
-              ],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -100,9 +114,9 @@ class WelcomeBannerCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-            const SizedBox(height: 6),
-            Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+            Text(value, style: const TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w500)),
+            const SizedBox(height: 8),
+            Text(label, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.textMuted)),
           ],
         ),
       );
@@ -141,12 +155,12 @@ class KpiStatCard extends StatelessWidget {
                           color: AppColors.textMuted,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(data.value, style: const TextStyle(fontSize: 19.5, fontWeight: FontWeight.w500)),
+                      const SizedBox(height: 16.5),
+                      Text(data.value,
+                          style: const TextStyle(fontSize: 19.5, height: 1.2, fontWeight: FontWeight.w500)),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
                 _KpiIcon(data.icon),
               ],
             ),
@@ -216,24 +230,29 @@ class SingleAnkCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 5),
+          const SizedBox(height: 6),
           Text(
             'Total Bids $totalBids',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: AppColors.primary),
+            style: const TextStyle(fontSize: 14.5, height: 1.2, fontWeight: FontWeight.w500, color: AppColors.primary),
           ),
+          const SizedBox(height: 6),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: Text('$totalBidAmount', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w500)),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                '$totalBidAmount',
+                style: const TextStyle(fontSize: 26, height: 1.2, fontWeight: FontWeight.w500),
+              ),
             ),
           ),
-          const Text('Total Bid Amount', textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 7),
+          const Text('Total Bid Amount', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.5)),
+          const SizedBox(height: 4),
           Container(
             color: accent,
-            height: 21,
+            height: 20,
             alignment: Alignment.center,
             child: Text('Ank $ankNumber', style: const TextStyle(fontSize: 13, height: 1.2, color: Colors.white)),
           ),

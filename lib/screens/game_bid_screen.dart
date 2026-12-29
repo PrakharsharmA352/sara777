@@ -42,6 +42,12 @@ class _GameBidScreenState extends State<GameBidScreen> {
   late final bool _openSessionOpen;
   late final bool _closeSessionOpen;
 
+  /// 'main', 'starline' or 'gali'. The last two have one result, so there is no session to choose.
+  late final String _category;
+  late final DateTime _drawDate;
+
+  bool get _side => _category != 'main';
+
   @override
   void initState() {
     super.initState();
@@ -53,6 +59,8 @@ class _GameBidScreenState extends State<GameBidScreen> {
       _kind = (args['kind'] as GameBidKind?) ?? GameBidKind.standard;
       _openSessionOpen = args['openSessionOpen'] != false;
       _closeSessionOpen = args['closeSessionOpen'] != false;
+      _category = (args['category'] as String?) ?? 'main';
+      _drawDate = (_side ? DateTime.tryParse('${args['drawDate']}') : null) ?? DateTime.now();
     } else {
       _marketId = 0;
       _market = 'Market';
@@ -60,7 +68,10 @@ class _GameBidScreenState extends State<GameBidScreen> {
       _kind = GameBidKind.standard;
       _openSessionOpen = true;
       _closeSessionOpen = true;
+      _category = 'main';
+      _drawDate = DateTime.now();
     }
+    if (_side) Get.find<AppSession>().fetchSideRates(_category);
     if (!_openSessionOpen && _closeSessionOpen) {
       _session = 'CLOSE';
     }
@@ -75,7 +86,7 @@ class _GameBidScreenState extends State<GameBidScreen> {
   }
 
   String get _todayFormatted {
-    final now = DateTime.now();
+    final now = _drawDate;
     const months = [
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -88,22 +99,42 @@ class _GameBidScreenState extends State<GameBidScreen> {
   void _error(String msg) =>
       Get.snackbar('error'.tr, msg, snackPosition: SnackPosition.BOTTOM);
 
+  static String _minBidText(int points) => points == 10 ? 'min_bid_points'.tr : '${'min_bid_is'.tr}: $points';
+
+  int get _sideDigits => switch (_modeKey) {
+        'single_pana' || 'double_pana' || 'triple_paana' => 3,
+        'jodi' => 2,
+        _ => 1,
+      };
+
+  /// The server checks this too; here it saves the player a failed submit.
+  bool _validSideNumber(String number) {
+    if (number.length != _sideDigits) return false;
+    final distinct = number.split('').toSet().length;
+    return switch (_modeKey) {
+      'single_pana' => distinct == 3,
+      'double_pana' => distinct == 2,
+      'triple_paana' => distinct == 1,
+      _ => true,
+    };
+  }
+
   void _addStandardBid() {
     final session = Get.find<AppSession>();
-    final minPts = session.minBidFor(_modeKey);
+    final minPts = session.minBidFor(_modeKey, category: _category);
     final numText = _digitCtrl.text.trim();
     final pts = int.tryParse(_pointsCtrl.text.trim()) ?? 0;
-    if (numText.isEmpty) return _error('enter_valid_digit'.tr);
+    if (numText.isEmpty || (_side && !_validSideNumber(numText))) return _error('enter_valid_digit'.tr);
     if (_kind == GameBidKind.sangam && _extraDigitCtrl.text.trim().isEmpty) {
       return _error('enter_valid_digit'.tr);
     }
-    if (pts < minPts) return _error('min_bid_points'.tr);
+    if (pts < minPts) return _error(_minBidText(minPts));
 
     final number = _kind == GameBidKind.sangam
         ? '$numText-${_extraDigitCtrl.text.trim()}'
         : numText;
 
-    String typeLabel = _session;
+    String typeLabel = _side ? _modeKey.tr : _session;
     if (_kind == GameBidKind.spdptp) {
       final tags = [if (_sp) 'SP', if (_dp) 'DP', if (_tp) 'TP'];
       if (tags.isEmpty) return _error('select_spdptp'.tr);
@@ -119,9 +150,9 @@ class _GameBidScreenState extends State<GameBidScreen> {
   }
 
   void _onBulkDigitTap(int digit) {
-    final minPts = Get.find<AppSession>().minBidFor(_modeKey);
+    final minPts = Get.find<AppSession>().minBidFor(_modeKey, category: _category);
     final pts = int.tryParse(_pointsCtrl.text.trim()) ?? 0;
-    if (pts < minPts) return _error('min_bid_points'.tr);
+    if (pts < minPts) return _error(_minBidText(minPts));
     setState(() {
       _bids.add(_BidEntry(number: '$digit', points: pts, type: _session));
     });
@@ -391,8 +422,8 @@ class _GameBidScreenState extends State<GameBidScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
+                      if (!_side) const SizedBox(width: 10),
+                      if (!_side) Expanded(
                         child: Container(
                           height: 44,
                           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -456,6 +487,7 @@ class _GameBidScreenState extends State<GameBidScreen> {
                       _kind == GameBidKind.sangam ? 'open_pana'.tr : 'enter_digit'.tr,
                       'number_hint'.tr,
                       _digitCtrl,
+                      maxLength: _side ? _sideDigits : null,
                     ),
                     if (_kind == GameBidKind.sangam) ...[
                       const SizedBox(height: 10),
@@ -603,7 +635,7 @@ class _GameBidScreenState extends State<GameBidScreen> {
         ],
       );
 
-  Widget _labeledInput(String label, String hint, TextEditingController ctrl) => Row(
+  Widget _labeledInput(String label, String hint, TextEditingController ctrl, {int? maxLength}) => Row(
         children: [
           SizedBox(
             width: 112,
@@ -616,7 +648,10 @@ class _GameBidScreenState extends State<GameBidScreen> {
               child: TextField(
                 controller: ctrl,
                 keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
+                ],
                 decoration: InputDecoration(
                   hintText: hint,
                   border: InputBorder.none,

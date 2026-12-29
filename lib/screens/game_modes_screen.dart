@@ -8,7 +8,8 @@ import 'game_bid_screen.dart';
 
 class _GameMode {
   final String titleKey;
-  final String imageAsset;
+  /// Null for modes without a picture; those are drawn.
+  final String? imageAsset;
   final GameBidKind kind;
 
   const _GameMode(this.titleKey, this.imageAsset, this.kind);
@@ -38,6 +39,20 @@ class GameModesScreen extends StatelessWidget {
     _GameMode('jodi_family', 'assets/images/games/jodifamily.png', GameBidKind.standard),
   ];
 
+  static const Map<String, List<_GameMode>> _sideModes = {
+    'starline': [
+      _GameMode('single_digits', 'assets/images/games/singledigit.jpg', GameBidKind.standard),
+      _GameMode('single_pana', 'assets/images/games/singlepana.jpg', GameBidKind.standard),
+      _GameMode('double_pana', 'assets/images/games/doublepana.jpg', GameBidKind.standard),
+      _GameMode('triple_paana', 'assets/images/games/triplepana.jpg', GameBidKind.standard),
+    ],
+    'gali': [
+      _GameMode('left_digit', null, GameBidKind.standard),
+      _GameMode('right_digit', null, GameBidKind.standard),
+      _GameMode('jodi', 'assets/images/games/jodi.jpg', GameBidKind.standard),
+    ],
+  };
+
   @override
   Widget build(BuildContext context) {
     final args = Get.arguments;
@@ -45,6 +60,9 @@ class GameModesScreen extends StatelessWidget {
     final String title = args is Map
         ? (args['market'] as String?) ?? 'game'.tr
         : (args as String?) ?? 'game'.tr;
+    final String category = args is Map ? (args['category'] as String?) ?? 'main' : 'main';
+    final String drawDate = args is Map ? (args['drawDate'] as String?) ?? '' : '';
+    final modes = _sideModes[category] ?? _mainModes;
     final bool openSessionOpen = args is Map ? (args['openSessionOpen'] != false) : true;
     final bool closeSessionOpen = args is Map ? (args['closeSessionOpen'] != false) : true;
 
@@ -76,7 +94,7 @@ class GameModesScreen extends StatelessWidget {
           top: false,
           child: GridView.builder(
             padding: const EdgeInsets.all(8),
-            itemCount: _mainModes.length,
+            itemCount: modes.length,
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
               mainAxisSpacing: 8,
@@ -84,13 +102,15 @@ class GameModesScreen extends StatelessWidget {
               childAspectRatio: 1.15,
             ),
             itemBuilder: (context, index) {
-              final mode = _mainModes[index];
+              final mode = modes[index];
               return _ModeCard(
                 marketId: marketId,
                 market: title,
                 mode: mode,
                 openSessionOpen: openSessionOpen,
                 closeSessionOpen: closeSessionOpen,
+                category: category,
+                drawDate: drawDate,
               );
             },
           ),
@@ -106,6 +126,8 @@ class _ModeCard extends StatelessWidget {
   final _GameMode mode;
   final bool openSessionOpen;
   final bool closeSessionOpen;
+  final String category;
+  final String drawDate;
 
   const _ModeCard({
     required this.marketId,
@@ -113,6 +135,8 @@ class _ModeCard extends StatelessWidget {
     required this.mode,
     required this.openSessionOpen,
     required this.closeSessionOpen,
+    required this.category,
+    required this.drawDate,
   });
 
   static const _openRequiredModes = {
@@ -133,7 +157,8 @@ class _ModeCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: () {
-          if (!closeSessionOpen) {
+          // Starline and Galidesawar have the open session only.
+          if (category == 'main' ? !closeSessionOpen : !openSessionOpen) {
             Get.snackbar('market_closed_title'.tr, 'market_closed_msg'.tr, snackPosition: SnackPosition.BOTTOM);
             return;
           }
@@ -150,6 +175,8 @@ class _ModeCard extends StatelessWidget {
               'kind': mode.kind,
               'openSessionOpen': openSessionOpen,
               'closeSessionOpen': closeSessionOpen,
+              'category': category,
+              'drawDate': drawDate,
             },
           );
         },
@@ -158,13 +185,55 @@ class _ModeCard extends StatelessWidget {
           child: Center(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Image.asset(
-                mode.imageAsset,
-                fit: BoxFit.contain,
-              ),
+              child: mode.imageAsset == null
+                  ? _DigitSideArt(label: mode.titleKey.tr, left: mode.titleKey == 'left_digit')
+                  : Image.asset(mode.imageAsset!, fit: BoxFit.contain),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Drawn like the mode pictures: two boxes, with the digit's side filled.
+class _DigitSideArt extends StatelessWidget {
+  final String label;
+  final bool left;
+  const _DigitSideArt({required this.label, required this.left});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget box(bool filled) => Container(
+          width: 74,
+          height: 100,
+          margin: const EdgeInsets.symmetric(horizontal: 7),
+          decoration: BoxDecoration(
+            color: filled ? AppColors.primary : null,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.primary, width: 8),
+          ),
+          child: filled ? const Icon(Icons.circle, color: Colors.white, size: 34) : null,
+        );
+    // The pictures are 369 x 420 with a circle over the name.
+    return FittedBox(
+      child: SizedBox(
+        width: 369,
+        height: 420,
+        child: Column(children: [
+          Container(
+            width: 362,
+            height: 362,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFFE2E2E2), width: 3),
+            ),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [box(left), box(!left)]),
+          ),
+          const Spacer(),
+          FittedBox(child: Text(label, style: const TextStyle(fontSize: 36, height: 1.2, color: Colors.black))),
+        ]),
       ),
     );
   }
