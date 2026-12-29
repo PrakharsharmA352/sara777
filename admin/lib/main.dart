@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'screens/admin_login_screen.dart';
@@ -45,6 +46,8 @@ class _Sara777AdminAppState extends State<Sara777AdminApp> {
       title: 'Dashboard - Sara777',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
+      // Lets wide tables be dragged sideways with a mouse as well as touch.
+      scrollBehavior: const MaterialScrollBehavior().copyWith(dragDevices: PointerDeviceKind.values.toSet()),
       home: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _loggedIn

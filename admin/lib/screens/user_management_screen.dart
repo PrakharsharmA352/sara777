@@ -3,8 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/web_actions.dart';
-import '../widgets/dashboard_cards.dart';
-import '../widgets/whatsapp_icon.dart';
+import '../widgets/skote_kit.dart';
 
 class UserManagementScreen extends StatefulWidget {
   final String initialFilter;
@@ -126,33 +125,29 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: Text('${user['name']} (₹${user['wallet_balance']})'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: direction,
-                items: const [
-                  DropdownMenuItem(value: 'credit', child: Text('Credit (+)')),
-                  DropdownMenuItem(value: 'debit', child: Text('Debit (-)')),
-                ],
-                onChanged: (v) => setDlg(() => direction = v ?? 'credit'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: amtCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Amount (₹)'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: remarkCtrl,
-                decoration: const InputDecoration(labelText: 'Remark'),
-              ),
-            ],
+          title: Text('${user['name']} (₹${fmtNum(user['wallet_balance'])})'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SkField(
+                  'Type',
+                  SkSelect<String>(
+                    value: direction,
+                    items: const [('credit', 'Credit (+)'), ('debit', 'Debit (-)')],
+                    onChanged: (v) => setDlg(() => direction = v ?? 'credit'),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SkField('Amount (₹)', SkInput(amtCtrl, hint: 'Enter amount', number: true)),
+                const SizedBox(height: 16),
+                SkField('Remark', SkInput(remarkCtrl)),
+              ],
+            ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            SkButton('Close', color: AppColors.textMuted, onPressed: () => Navigator.of(ctx).pop()),
             ElevatedButton(
               onPressed: () async {
                 final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
@@ -170,7 +165,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                   _toast('$e');
                 }
               },
-              child: const Text('Apply'),
+              child: const Text('Submit'),
             ),
           ],
         ),
@@ -183,243 +178,96 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  void _goTo(int page) {
+    _page = page;
+    _load();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final lastPage = (_total / 25).ceil().clamp(1, 1 << 30);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            const Text('USER LIST', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: _exportCsv,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  ),
-                  icon: const Icon(Icons.download_rounded, size: 16),
-                  label: const Text('Download Excel', style: TextStyle(fontSize: 12)),
-                ),
-                const SizedBox(width: 8),
-                IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded, size: 20)),
-                const Text('Dashboard / User Management', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-              ],
-            ),
-          ],
+        SkPageTitle(
+          title: 'User List',
+          parent: 'Dashboard',
+          trailing: SkButton('Download Excel', onPressed: _exportCsv),
         ),
-        const SizedBox(height: 20),
-        Container(
-          decoration: skoteCardDecoration(),
-          padding: const EdgeInsets.all(20),
+        SkCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _filters.map((f) {
-                  final selected = _filter == f.$1;
-                  return ChoiceChip(
-                    label: Text(
-                      f.$2,
-                      style: TextStyle(fontSize: 12, color: selected ? Colors.white : AppColors.textDark),
-                    ),
-                    selected: selected,
-                    selectedColor: AppColors.primary,
-                    onSelected: (_) {
-                      setState(() {
-                        _filter = f.$1;
-                        _page = 1;
-                      });
-                      _load();
-                    },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Showing ${_users.length} of $_total users',
-                    style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Search:', style: TextStyle(fontSize: 13)),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 210,
-                        child: TextField(
-                          controller: _searchController,
-                          onSubmitted: (_) {
-                            _page = 1;
-                            _load();
-                          },
-                          style: const TextStyle(fontSize: 13),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: 'Name or mobile',
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                        onPressed: () {
-                          _page = 1;
-                          _load();
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    SizedBox(
+                      width: 200,
+                      child: SkSelect<String>(
+                        value: _filter,
+                        items: _filters,
+                        onChanged: (v) {
+                          _filter = v ?? 'all';
+                          _goTo(1);
                         },
-                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                        child: const Text('Find'),
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Search:', style: TextStyle(fontSize: 13)),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 180,
+                          child: SkInput(_searchController, hint: 'Name or mobile', onSubmitted: (_) => _goTo(1)),
+                        ),
+                        const SizedBox(width: 6),
+                        SkButton('Find', onPressed: () => _goTo(1)),
+                      ],
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 16),
               if (_loading)
                 const Center(child: Padding(padding: EdgeInsets.all(30), child: CircularProgressIndicator()))
               else
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 850),
-                    child: Table(
-                      border: TableBorder.all(color: AppColors.borderLight, width: 1),
-                      columnWidths: const {
-                        0: FixedColumnWidth(55),
-                        1: FlexColumnWidth(2),
-                        2: FlexColumnWidth(1.6),
-                        3: FlexColumnWidth(1.6),
-                        4: FlexColumnWidth(1.2),
-                        5: FlexColumnWidth(1),
-                        6: FlexColumnWidth(1),
-                        7: FixedColumnWidth(90),
-                      },
-                      children: [
-                        TableRow(
-                          decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
-                          children: [
-                            _th('#'),
-                            _th('User Name'),
-                            _th('Mobile'),
-                            _th('Date'),
-                            _th('Balance'),
-                            _th('Bet'),
-                            _th('Status'),
-                            _th('Action'),
-                          ],
-                        ),
-                        ..._users.map((u) {
-                          final id = int.tryParse('${u['id']}') ?? 0;
-                          final mobile = '${u['mobile'] ?? ''}';
-                          final canBet = u['can_bet'] == 1 || u['can_bet'] == true;
-                          final isActive = u['is_active'] == 1 || u['is_active'] == true;
-                          return TableRow(
-                            children: [
-                              _td(Text('$id', style: const TextStyle(fontSize: 13))),
-                              _td(MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                child: InkWell(
-                                  onTap: widget.onOpenUser != null ? () => widget.onOpenUser!(id) : null,
-                                  child: Text(
-                                    '${u['name'] ?? ''}',
-                                    style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
-                                  ),
-                                ),
-                              )),
-                              _td(Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(mobile, style: const TextStyle(fontSize: 13)),
-                                  const SizedBox(width: 6),
-                                  MouseRegion(
-                                    cursor: SystemMouseCursors.click,
-                                    child: InkWell(
-                                      onTap: () => openExternalUrl('https://api.whatsapp.com/send?phone=91$mobile'),
-                                      child: const WhatsAppIcon(size: 16),
-                                    ),
-                                  ),
-                                ],
-                              )),
-                              _td(Text('${u['created_at'] ?? ''}', style: const TextStyle(fontSize: 12.5))),
-                              _td(Text('₹${u['wallet_balance'] ?? 0}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                              _td(_toggleButton(canBet, () => _toggle(id, 'can_bet'))),
-                              _td(_toggleButton(isActive, () => _toggle(id, 'is_active'))),
-                              _td(Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'View User Details',
-                                    constraints: const BoxConstraints(),
-                                    padding: const EdgeInsets.only(right: 6),
-                                    onPressed: widget.onOpenUser != null ? () => widget.onOpenUser!(id) : null,
-                                    icon: const Icon(Icons.visibility_outlined, color: AppColors.primary, size: 19),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Adjust Balance',
-                                    constraints: const BoxConstraints(),
-                                    padding: EdgeInsets.zero,
-                                    onPressed: () => _openAdjustDialog(u),
-                                    icon: const Icon(Icons.account_balance_wallet_outlined, color: AppColors.success, size: 19),
-                                  ),
-                                ],
-                              )),
-                            ],
-                          );
-                        }),
-                      ],
-                    ),
-                  ),
+                SkTable(
+                  minWidth: 680,
+                  striped: false,
+                  headers: const ['#', 'User Name', 'Mobile', 'Date', 'Balance', 'Bet', 'Status', 'Action'],
+                  empty: 'No users found',
+                  rows: [for (final (i, u) in _users.indexed) _row(i, u)],
                 ),
               const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('Total $_total users (Page $_page)', style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      OutlinedButton(
-                        onPressed: _page > 1
-                            ? () {
-                                _page--;
-                                _load();
-                              }
-                            : null,
-                        child: const Text('Previous'),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: (_page * 25) < _total
-                            ? () {
-                                _page++;
-                                _load();
-                              }
-                            : null,
-                        child: const Text('Next'),
-                      ),
-                    ],
-                  ),
-                ],
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('Showing ${_users.length} of $_total users', style: const TextStyle(fontSize: 13)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SkButton('Previous',
+                            outline: true, onPressed: _page > 1 && !_loading ? () => _goTo(_page - 1) : null),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text('$_page / $lastPage', style: const TextStyle(fontSize: 13)),
+                        ),
+                        SkButton('Next',
+                            outline: true, onPressed: _page < lastPage && !_loading ? () => _goTo(_page + 1) : null),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -428,24 +276,42 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     );
   }
 
-  Widget _toggleButton(bool active, VoidCallback onTap) => OutlinedButton(
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: active ? AppColors.success : AppColors.danger,
-          side: BorderSide(color: active ? AppColors.success : AppColors.danger),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          minimumSize: const Size(48, 28),
+  List<Object> _row(int i, Map<String, dynamic> u) {
+    final id = int.tryParse('${u['id']}') ?? 0;
+    bool on(String key) => u[key] == 1 || u[key] == true;
+    final open = widget.onOpenUser == null ? null : () => widget.onOpenUser!(id);
+    return [
+      '${(_page - 1) * 25 + i + 1}',
+      SkLink('${u['name'] ?? ''}', onTap: open),
+      SkMobile('${u['mobile'] ?? ''}'),
+      fmtDay(u['created_at']),
+      Text(fmtNum(u['wallet_balance']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      _toggleButton(on('can_bet'), () => _toggle(id, 'can_bet')),
+      _toggleButton(on('is_active'), () => _toggle(id, 'is_active')),
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _action('View User Details', Bx.eye, AppColors.primary, open),
+          const SizedBox(width: 10),
+          _action('Adjust Balance', Bx.wallet, AppColors.success, () => _openAdjustDialog(u)),
+        ],
+      ),
+    ];
+  }
+
+  Widget _action(String tip, IconData icon, Color color, VoidCallback? onTap) => Tooltip(
+        message: tip,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(padding: const EdgeInsets.all(3), child: Icon(icon, size: 19, color: color)),
         ),
-        child: Text(active ? 'Yes' : 'No', style: const TextStyle(fontSize: 12)),
       );
 
-  Widget _th(String text) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      );
-
-  Widget _td(Widget child) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Align(alignment: Alignment.centerLeft, child: child),
+  Widget _toggleButton(bool active, VoidCallback onTap) => SkButton(
+        active ? 'Yes' : 'No',
+        small: true,
+        outline: true,
+        color: active ? AppColors.success : AppColors.danger,
+        onPressed: onTap,
       );
 }

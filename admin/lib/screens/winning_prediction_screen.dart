@@ -2,20 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../data/matka_numbers.dart';
 import '../services/admin_api.dart';
-import '../theme/app_theme.dart';
-import '../widgets/dashboard_cards.dart';
-import '../widgets/whatsapp_icon.dart';
+import '../widgets/skote_kit.dart';
 
 class WinningPredictionScreen extends StatefulWidget {
-  final String title;
-  const WinningPredictionScreen({super.key, this.title = 'WINNING PREDICTION'});
+  const WinningPredictionScreen({super.key});
 
   @override
   State<WinningPredictionScreen> createState() => _WinningPredictionScreenState();
 }
 
 class _WinningPredictionScreenState extends State<WinningPredictionScreen> {
-  final _dateCtrl = TextEditingController(text: DateTime.now().toIso8601String().split('T').first);
+  String _date = isoToday();
 
   List<Map<String, dynamic>> _markets = [];
   int _selectedMarketId = 0;
@@ -36,12 +33,6 @@ class _WinningPredictionScreenState extends State<WinningPredictionScreen> {
     _loadMarkets();
   }
 
-  @override
-  void dispose() {
-    _dateCtrl.dispose();
-    super.dispose();
-  }
-
   Future<void> _loadMarkets() async {
     try {
       final res = await AdminApi.instance.get('/admin/markets');
@@ -54,19 +45,6 @@ class _WinningPredictionScreenState extends State<WinningPredictionScreen> {
         });
       }
     } catch (_) {}
-  }
-
-  Future<void> _pickDate() async {
-    final initial = DateTime.tryParse(_dateCtrl.text.trim()) ?? DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(2024),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
-    );
-    if (picked != null && mounted) {
-      setState(() => _dateCtrl.text = picked.toIso8601String().split('T').first);
-    }
   }
 
   Future<void> _predict() async {
@@ -89,7 +67,7 @@ class _WinningPredictionScreenState extends State<WinningPredictionScreen> {
     setState(() => _loading = true);
     try {
       final data = await AdminApi.instance.get('/admin/reports/winning-prediction', query: {
-        'date': _dateCtrl.text.trim(),
+        'date': _date,
         'market_id': '$_selectedMarketId',
         'session': _selectedSession,
         'open_panna': _openPanna!,
@@ -117,263 +95,127 @@ class _WinningPredictionScreenState extends State<WinningPredictionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pannas = [for (final p in _allPanas) (p, p)];
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            const Text('Dashboards  /  Winning Prediction', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-          ],
-        ),
-        const SizedBox(height: 20),
-        Container(
-          decoration: skoteCardDecoration(),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Select Game', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 16,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                children: [
-                  _field(
-                    'Result Date',
-                    SizedBox(
-                      width: 175,
-                      child: TextField(
-                        controller: _dateCtrl,
-                        readOnly: true,
-                        onTap: _pickDate,
-                        style: const TextStyle(fontSize: 13),
-                        decoration: _dec().copyWith(
-                          suffixIcon: const Icon(Icons.calendar_today_outlined, size: 16),
-                        ),
-                      ),
-                    ),
-                  ),
-                  _field(
-                    'Game Name',
-                    SizedBox(
-                      width: 225,
-                      child: DropdownButtonFormField<int>(
-                        initialValue: _selectedMarketId > 0 ? _selectedMarketId : null,
-                        isExpanded: true,
-                        decoration: _dec(),
-                        items: _markets
-                            .map((m) => DropdownMenuItem(
-                                  value: int.tryParse('${m['id']}') ?? 0,
-                                  child: Text('${m['name']}', style: const TextStyle(fontSize: 13)),
-                                ))
-                            .toList(),
-                        onChanged: (v) => setState(() => _selectedMarketId = v ?? 0),
-                      ),
-                    ),
-                  ),
-                  _field(
-                    'Session',
-                    SizedBox(
-                      width: 155,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _selectedSession,
-                        isExpanded: true,
-                        decoration: _dec(),
-                        items: const [
-                          DropdownMenuItem(value: '', child: Text('Select Session', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: 'open', child: Text('Open', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: 'close', child: Text('Close', style: TextStyle(fontSize: 13))),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _selectedSession = v ?? '';
-                          _showOutput = false;
-                          if (_selectedSession != 'close') _closePanna = null;
-                        }),
-                      ),
-                    ),
-                  ),
-                  if (_selectedSession == 'open' || _selectedSession == 'close')
-                    _field(
-                      'Open Panna',
-                      SizedBox(
-                        width: 150,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _openPanna,
-                          isExpanded: true,
-                          hint: const Text('Select Panna', style: TextStyle(fontSize: 12.5)),
-                          decoration: _dec(),
-                          menuMaxHeight: 320,
-                          items: _allPanas
-                              .map((p) => DropdownMenuItem(value: p, child: Text(p, style: const TextStyle(fontSize: 13))))
-                              .toList(),
-                          onChanged: (v) => setState(() => _openPanna = v),
-                        ),
-                      ),
-                    ),
-                  if (_selectedSession == 'close')
-                    _field(
-                      'Close Panna',
-                      SizedBox(
-                        width: 150,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _closePanna,
-                          isExpanded: true,
-                          hint: const Text('Select Panna', style: TextStyle(fontSize: 12.5)),
-                          decoration: _dec(),
-                          menuMaxHeight: 320,
-                          items: _allPanas
-                              .map((p) => DropdownMenuItem(value: p, child: Text(p, style: const TextStyle(fontSize: 13))))
-                              .toList(),
-                          onChanged: (v) => setState(() => _closePanna = v),
-                        ),
-                      ),
-                    ),
-                  SizedBox(
-                    height: 38,
-                    child: ElevatedButton(
-                      onPressed: _loading ? null : _predict,
-                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                      child: Text(_loading ? '...' : 'Go', style: const TextStyle(fontSize: 13)),
-                    ),
-                  ),
-                ],
+        SkCard(
+          title: 'Select Game',
+          child: SkGrid(cols: [
+            SkCol(3, SkField('Result Date', SkDate(value: _date, onChanged: (v) => setState(() => _date = v)))),
+            SkCol(
+              3,
+              SkField(
+                'Game Name',
+                SkSelect<int>(
+                  value: _selectedMarketId,
+                  hint: '-Select Game Name-',
+                  items: marketOptions(_markets),
+                  onChanged: (v) => setState(() => _selectedMarketId = v ?? 0),
+                ),
               ),
-              if (_showOutput) ...[
-                const SizedBox(height: 24),
+            ),
+            SkCol(
+              2,
+              SkField(
+                'Session',
+                SkSelect<String>(
+                  value: _selectedSession,
+                  items: const [('', 'Session'), ('open', 'Open'), ('close', 'Close')],
+                  onChanged: (v) => setState(() {
+                    _selectedSession = v ?? '';
+                    _showOutput = false;
+                    if (_selectedSession != 'close') _closePanna = null;
+                  }),
+                ),
+              ),
+            ),
+            if (_selectedSession.isNotEmpty)
+              SkCol(
+                2,
+                SkField(
+                  'Open Panna',
+                  SkSelect<String>(
+                    value: _openPanna,
+                    hint: 'Select',
+                    items: pannas,
+                    onChanged: (v) => setState(() => _openPanna = v),
+                  ),
+                ),
+              ),
+            if (_selectedSession == 'close')
+              SkCol(
+                2,
+                SkField(
+                  'Close Panna',
+                  SkSelect<String>(
+                    value: _closePanna,
+                    hint: 'Select',
+                    items: pannas,
+                    onChanged: (v) => setState(() => _closePanna = v),
+                  ),
+                ),
+              ),
+            SkCol(2, SkButton(_loading ? '...' : 'Go', block: true, onPressed: _loading ? null : _predict)),
+          ]),
+        ),
+        if (_showOutput) ...[
+          const SizedBox(height: kGap),
+          SkCard(
+            title: 'Winning Prediction List',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Wrap(
-                  spacing: 16,
-                  runSpacing: 12,
+                  spacing: 32,
+                  runSpacing: 6,
                   children: [
-                    _pillBox(Icons.gavel, 'Total Bid Amount : ₹$_totalBid'),
-                    _pillBox(Icons.account_balance_wallet_outlined, 'Total Winning Amount : ₹$_totalWin'),
+                    Text('Total Bid Amount : ${fmtNum(_totalBid)} ₹',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    Text('Total Winning Amount : ${fmtNum(_totalWin)} ₹',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   ],
                 ),
                 const SizedBox(height: 16),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 980),
-                    child: Table(
-                      border: TableBorder.all(color: AppColors.borderLight, width: 1),
-                      children: [
-                        TableRow(
-                          decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
-                          children: [
-                            _th('#'),
-                            _th('Date'),
-                            _th('User'),
-                            _th('Mobile'),
-                            _th('Game Type'),
-                            _th('Session'),
-                            _th('Open Panna'),
-                            _th('Open Digit'),
-                            _th('Close Digit'),
-                            _th('Close Panna'),
-                            _th('Bid Amount'),
-                            _th('Won Amount'),
-                          ],
-                        ),
-                        if (_items.isEmpty)
-                          TableRow(
-                            children: [
-                              _td('-'),
-                              _td('No matching winning records'),
-                              _td('-'),
-                              _td('-'),
-                              _td('-'),
-                              _td('-'),
-                              _td('-'),
-                              _td('-'),
-                              _td('-'),
-                              _td('-'),
-                              _td('-'),
-                              _td('-'),
-                            ],
-                          )
-                        else
-                          ..._items.map((w) => TableRow(
-                                children: [
-                                  _td('${w['bid_id']}'),
-                                  _td('${w['date']}'),
-                                  _td('${w['user_name']}'),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text('${w['mobile']}', style: const TextStyle(fontSize: 12.5)),
-                                        const SizedBox(width: 5),
-                                        const WhatsAppIcon(size: 15),
-                                      ],
-                                    ),
-                                  ),
-                                  _td('${w['mode_key']}'),
-                                  _td('${w['session']}'),
-                                  _td('${w['open_panna']}'),
-                                  _td('${w['open_digit']}'),
-                                  _td('${w['close_digit']}'),
-                                  _td('${w['close_panna']}'),
-                                  _td('₹${w['points']}'),
-                                  _td('₹${w['won_amount']}'),
-                                ],
-                              )),
+                SkTable(
+                  minWidth: 1000,
+                  headers: const [
+                    '#',
+                    'Date',
+                    'User',
+                    'Mobile',
+                    'Game Type',
+                    'Session',
+                    'Open Panna',
+                    'Open Digit',
+                    'Close Digit',
+                    'Close Panna',
+                    'Bid Amount',
+                    'Won Amount',
+                  ],
+                  empty: 'No matching winning records',
+                  rows: [
+                    for (final (i, w) in _items.indexed)
+                      [
+                        '${i + 1}',
+                        fmtDay(w['date']),
+                        '${w['user_name']}',
+                        SkMobile('${w['mobile'] ?? ''}'),
+                        fmtMode(w['mode_key']),
+                        fmtMode(w['session']),
+                        '${w['open_panna']}',
+                        '${w['open_digit']}',
+                        '${w['close_digit']}',
+                        '${w['close_panna']}',
+                        fmtNum(w['points']),
+                        fmtNum(w['won_amount']),
                       ],
-                    ),
-                  ),
+                  ],
                 ),
               ],
-            ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
-
-  Widget _pillBox(IconData icon, String text) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF3F3F9),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: AppColors.borderLight),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 18, color: AppColors.primary),
-            const SizedBox(width: 8),
-            Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          ],
-        ),
-      );
-
-  Widget _field(String label, Widget child) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-          const SizedBox(height: 6),
-          child,
-        ],
-      );
-
-  InputDecoration _dec() => InputDecoration(
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
-      );
-
-  Widget _th(String text) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        child: Text(text, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-      );
-
-  Widget _td(String text) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        child: Text(text, style: const TextStyle(fontSize: 12.5)),
-      );
 }

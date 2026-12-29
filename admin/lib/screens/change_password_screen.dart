@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
-import '../widgets/dashboard_cards.dart';
+import '../widgets/skote_kit.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key});
@@ -80,96 +80,39 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
+    final tone = _isError ? AppColors.danger : AppColors.success;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: SkCard(
+        title: 'Change Password',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('CHANGE PASSWORD', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            Text('Dashboards  /  Change Password', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+            if (_message != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tone.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(_message!, style: TextStyle(fontSize: 13, color: tone)),
+              ),
+              const SizedBox(height: 16),
+            ],
+            SkField('Old Password', SkInput(_oldCtrl, hint: 'Enter old password', obscure: true)),
+            const SizedBox(height: 16),
+            SkField('New Password', SkInput(_newCtrl, hint: 'Enter new password', obscure: true)),
+            const SizedBox(height: 16),
+            SkField(
+              'Confirm Password',
+              SkInput(_confirmCtrl, hint: 'Confirm new password', obscure: true, onSubmitted: (_) => _submit()),
+            ),
+            const SizedBox(height: 20),
+            SkButton(_loading ? 'Updating...' : 'Submit', onPressed: _loading ? null : _submit),
           ],
         ),
-        const SizedBox(height: 20),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Container(
-            decoration: skoteCardDecoration(),
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_message != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: (_isError ? AppColors.danger : AppColors.success).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      _message!,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: _isError ? AppColors.danger : AppColors.success,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                const Text('Old Password', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _oldCtrl,
-                  obscureText: true,
-                  decoration: _dec('Enter current password'),
-                ),
-                const SizedBox(height: 14),
-                const Text('New Password', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _newCtrl,
-                  obscureText: true,
-                  decoration: _dec('Enter new password'),
-                ),
-                const SizedBox(height: 14),
-                const Text('Confirm Password', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _confirmCtrl,
-                  obscureText: true,
-                  onSubmitted: (_) => _submit(),
-                  decoration: _dec('Confirm new password'),
-                ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  height: 40,
-                  child: ElevatedButton(
-                    onPressed: _loading ? null : _submit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                    ),
-                    child: Text(_loading ? 'Updating...' : 'Update Password',
-                        style: const TextStyle(fontWeight: FontWeight.w600)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
-
-  InputDecoration _dec(String hint) => InputDecoration(
-        isDense: true,
-        hintText: hint,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
-      );
 }

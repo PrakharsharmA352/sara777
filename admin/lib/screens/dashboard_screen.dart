@@ -8,6 +8,7 @@ import '../widgets/dashboard_sections.dart';
 import '../widgets/sidebar_menu.dart';
 import '../widgets/top_header.dart';
 import 'change_password_screen.dart';
+import 'customer_sell_report_screen.dart';
 import 'declare_result_screen.dart';
 import 'game_numbers_screen.dart';
 import 'generic_module_screen.dart';
@@ -83,9 +84,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  void _selectMenu(String title) {
+    setState(() {
+      _activeMenu = title;
+      _selectedUserId = null;
+      _moduleDate = null;
+      _moduleStatus = null;
+      _moduleMode = null;
+      if (title == 'User Management') _userFilter = 'all';
+    });
+    if (title == 'Dashboard') _loadDashboard();
+  }
+
+  Future<void> _refresh() async {
+    if (_selectedUserId == null && _activeMenu == 'Dashboard') {
+      await _loadDashboard();
+    } else {
+      setState(() => _refreshTick++);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width >= 992;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktop = screenWidth >= 992;
 
     return Scaffold(
       key: _scaffoldKey,
@@ -93,39 +115,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
       drawer: isDesktop
           ? null
           : Drawer(
+              width: 250,
               child: SidebarMenu(
                 activeTitle: _activeMenu,
                 onSelect: (title) {
-                  setState(() {
-                    _activeMenu = title;
-                    _selectedUserId = null;
-                    _moduleDate = null;
-                    _moduleStatus = null;
-                    _moduleMode = null;
-                    if (title == 'User Management') _userFilter = 'all';
-                  });
+                  _selectMenu(title);
                   Navigator.of(context).pop();
-                  if (title == 'Dashboard') _loadDashboard();
                 },
               ),
             ),
       body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (isDesktop && !_sidebarCollapsed)
-            SidebarMenu(
-              activeTitle: _activeMenu,
-              onSelect: (title) {
-                setState(() {
-                  _activeMenu = title;
-                  _selectedUserId = null;
-                  _moduleDate = null;
-                  _moduleStatus = null;
-                  _moduleMode = null;
-                  if (title == 'User Management') _userFilter = 'all';
-                });
-                if (title == 'Dashboard') _loadDashboard();
-              },
-            ),
+          if (isDesktop && !_sidebarCollapsed) SidebarMenu(activeTitle: _activeMenu, onSelect: _selectMenu),
           Expanded(
             child: Column(
               children: [
@@ -137,51 +139,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       _scaffoldKey.currentState?.openDrawer();
                     }
                   },
-                  onHomeTap: () {
-                    setState(() {
-                      _activeMenu = 'Dashboard';
-                      _selectedUserId = null;
-                    });
-                    _loadDashboard();
-                  },
-                  onChangePasswordTap: () {
-                    setState(() {
-                      _activeMenu = 'Change Password';
-                      _selectedUserId = null;
-                    });
-                  },
+                  onHomeTap: () => _selectMenu('Dashboard'),
+                  onChangePasswordTap: () => _selectMenu('Change Password'),
+                  onRefreshTap: _refresh,
                 ),
                 Expanded(
                   child: RefreshIndicator(
                     color: AppColors.primary,
-                    onRefresh: () async {
-                      if (_selectedUserId == null && _activeMenu == 'Dashboard') {
-                        await _loadDashboard();
-                      } else {
-                        setState(() => _refreshTick++);
-                      }
-                    },
-                    child: SingleChildScrollView(
+                    onRefresh: _refresh,
+                    child: CustomScrollView(
+                      // New page, new scroll position.
+                      key: ValueKey('$_activeMenu|$_selectedUserId'),
                       physics: const AlwaysScrollableScrollPhysics(),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.all(MediaQuery.of(context).size.width < 600 ? 12 : 24),
-                            child: _buildActiveScreen(),
-                          ),
-                          const SizedBox(height: 12),
-                          Container(
-                            width: double.infinity,
-                            color: AppColors.footerBg,
-                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                            child: const Text(
-                              '2026 © Sara777.',
-                              style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                      slivers: [
+                        SliverPadding(
+                          padding: EdgeInsets.all(screenWidth < 600 ? 12 : kGap),
+                          sliver: SliverToBoxAdapter(child: _buildActiveScreen()),
+                        ),
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Container(
+                              width: double.infinity,
+                              height: 60,
+                              color: AppColors.footerBg,
+                              padding: const EdgeInsets.symmetric(horizontal: kGap),
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                '${DateTime.now().year} © Sara777.',
+                                style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                              ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -232,8 +224,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case 'Galidesawar Declare Result':
         return DeclareResultScreen(
           key: ValueKey('declare_${_activeMenu}_$_refreshTick'),
-          title: _activeMenu.toUpperCase(),
         );
+      case 'Customer Sell Report':
+        return CustomerSellReportScreen(key: ValueKey('sell_$_refreshTick'));
       case 'Winning Prediction':
         return WinningPredictionScreen(key: ValueKey('predict_$_refreshTick'));
       case 'Game Numbers':
@@ -251,7 +244,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return GenericModuleScreen(
           key: ValueKey('$_activeMenu|${_moduleDate ?? ''}|${_moduleStatus ?? ''}|${_moduleMode ?? ''}|$_refreshTick'),
           title: _activeMenu,
-          category: _activeMenu.startsWith('Galidesawar') ? 'Galidesawar' : 'Dashboards',
           onOpenUser: _openUserDetail,
           initialDate: _moduleDate,
           initialStatus: _moduleStatus,
@@ -261,147 +253,49 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildDashboardContent() {
-    final kpiList = <(KpiCardData, VoidCallback)>[
-      (
-        KpiCardData(label: 'Users', value: '${_kpis['users'] ?? 0}', icon: Icons.person_outline),
-        () => _openUsersFiltered('all'),
-      ),
-      (
-        KpiCardData(
-            label: 'Today Registration',
-            value: '${_kpis['today_registration'] ?? 0}',
-            icon: Icons.local_offer_outlined),
-        () => _openUsersFiltered('today_reg'),
-      ),
-      (
-        KpiCardData(
-            label: 'Today New Users Deposit',
-            value: '${_kpis['today_new_users_deposit'] ?? 0}',
-            icon: Icons.how_to_reg_outlined),
-        () => _openUsersFiltered('today_new_deposit'),
-      ),
-      (
-        KpiCardData(
-            label: 'Players ( Today )',
-            value: '${_kpis['players_today'] ?? 0}',
-            icon: Icons.local_offer_outlined),
-        () => _openUsersFiltered('players_today'),
-      ),
-      (
-        KpiCardData(
-            label: 'Login ( Today )',
-            value: '${_kpis['login_today'] ?? 0}',
-            icon: Icons.local_offer_outlined),
-        () => _openUsersFiltered('login_today'),
-      ),
+    String kpi(String key) => '${_kpis[key] ?? 0}';
+    final kpis = [
+      ('Users', 'users', Bx.user, 'all'),
+      ('Today Registration', 'today_registration', Bx.tag, 'today_reg'),
+      ('Today New Users Deposit', 'today_new_users_deposit', Bx.userCheck, 'today_new_deposit'),
+      ('Players ( Today )', 'players_today', Bx.tag, 'players_today'),
+      ('Login ( Today )', 'login_today', Bx.tag, 'login_today'),
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            const Text(
-              'DASHBOARD',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textDark),
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_loading)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 12),
-                    child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                  ),
-                IconButton(
-                  tooltip: 'Refresh',
-                  onPressed: _loadDashboard,
-                  icon: const Icon(Icons.refresh_rounded, size: 20),
-                ),
-                const Text('Dashboards  /  Dashboard', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-              ],
-            ),
-          ],
+        SkPageTitle(
+          title: 'Dashboard',
+          parent: 'Dashboards',
+          current: 'Dashboard',
+          trailing: _loading
+              ? const Padding(
+                  padding: EdgeInsets.only(left: 12),
+                  child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                )
+              : null,
         ),
-        if (_overdueResultsCount > 0) ...[
-          const SizedBox(height: 14),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF5F5),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: AppColors.danger.withValues(alpha: 0.45)),
-            ),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 20),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        '$_overdueResultsCount game session(s) passed scheduled time without a declared result.',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.danger),
-                      ),
-                    ),
-                  ],
-                ),
-                ElevatedButton(
-                  onPressed: () => setState(() => _activeMenu = 'Declare Result'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.danger,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  ),
-                  child: const Text('Declare Now', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 20),
+        if (_overdueResultsCount > 0) ...[_buildOverdueAlert(), const SizedBox(height: kGap)],
         WelcomeBannerCard(
           approvedUsers: int.tryParse('${_kpis['approved_users'] ?? _kpis['users'] ?? 0}') ?? 0,
-          unapprovedUsers: int.tryParse('${_kpis['unapproved_users'] ?? 0}') ?? 0,
+          unapprovedUsers: int.tryParse(kpi('unapproved_users')) ?? 0,
           onApprovedTap: () => _openUsersFiltered('approved'),
           onUnapprovedTap: () => _openUsersFiltered('unapproved'),
         ),
-        const SizedBox(height: 20),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            int cols = 4;
-            if (width < 600) {
-              cols = 1;
-            } else if (width < 950) {
-              cols = 2;
-            }
-            final itemWidth = (width - (cols - 1) * 16) / cols;
-
-            return Wrap(
-              spacing: 16,
-              runSpacing: 16,
-              children: kpiList
-                  .map((pair) => SizedBox(
-                        width: itemWidth,
-                        child: KpiStatCard(data: pair.$1, onTap: pair.$2),
-                      ))
-                  .toList(),
-            );
-          },
+        const SizedBox(height: kGap),
+        _equalRows(
+          gap: kGap,
+          columnsFor: (w) => w < 440 ? 1 : (w < 640 ? 2 : (w < 820 ? 3 : 4)),
+          children: [
+            for (final k in kpis)
+              KpiStatCard(
+                data: KpiCardData(label: k.$1, value: kpi(k.$2), icon: k.$3),
+                onTap: () => _openUsersFiltered(k.$4),
+              ),
+          ],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: kGap),
         SingleAnkFilterCard(
           markets: _markets,
           onApply: (marketId, session) {
@@ -410,37 +304,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _loadDashboard();
           },
         ),
-        const SizedBox(height: 20),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            int cols = 5;
-            if (width < 550) {
-              cols = 2;
-            } else if (width < 900) {
-              cols = 3;
-            }
-            final itemWidth = (width - (cols - 1) * 16) / cols;
-
-            return Wrap(
-              spacing: 16,
-              runSpacing: 16,
-              children: List.generate(10, (i) {
-                final amt = (i < _singleAnk.length)
-                    ? (double.tryParse('${_singleAnk[i]}') ?? 0).round()
-                    : 0;
-                final cnt = (i < _singleAnkCounts.length)
-                    ? (int.tryParse('${_singleAnkCounts[i]}') ?? 0)
-                    : 0;
-                return SizedBox(
-                  width: itemWidth,
-                  child: SingleAnkCard(ankNumber: i, totalBids: cnt, totalBidAmount: amt),
-                );
-              }),
-            );
-          },
+        const SizedBox(height: kGap),
+        _equalRows(
+          gap: 16,
+          columnsFor: (w) => w < 440 ? 2 : (w < 640 ? 3 : 5),
+          children: [
+            for (var i = 0; i < 10; i++)
+              SingleAnkCard(
+                ankNumber: i,
+                totalBids: i < _singleAnkCounts.length ? int.tryParse('${_singleAnkCounts[i]}') ?? 0 : 0,
+                totalBidAmount: i < _singleAnk.length ? (double.tryParse('${_singleAnk[i]}') ?? 0).round() : 0,
+              ),
+          ],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: kGap),
         GameReportFilterCard(
           markets: _markets,
           onApply: (date, marketId) {
@@ -449,7 +326,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _loadDashboard();
           },
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: kGap),
         FinancialSummaryAndHistoryCard(
           summary: _financialSummary,
           recentDeposits: _recentDeposits,
@@ -464,6 +341,61 @@ class _DashboardScreenState extends State<DashboardScreen> {
           onUserTap: _openUserDetail,
         ),
       ],
+    );
+  }
+
+  Widget _buildOverdueAlert() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDE1E1),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: const Color(0xFFFCD2D2)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '$_overdueResultsCount game session(s) passed scheduled time without a declared result.',
+              style: const TextStyle(fontSize: 13, color: Color(0xFF924040)),
+            ),
+          ),
+          const SizedBox(width: 12),
+          SkButton('Declare Now', small: true, color: AppColors.danger, onPressed: () => _selectMenu('Declare Result')),
+        ],
+      ),
+    );
+  }
+
+  /// Grid whose cards share the height of the tallest card in their row.
+  Widget _equalRows({
+    required double gap,
+    required int Function(double width) columnsFor,
+    required List<Widget> children,
+  }) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final cols = columnsFor(c.maxWidth);
+        return Column(
+          children: [
+            for (var i = 0; i < children.length; i += cols) ...[
+              if (i > 0) SizedBox(height: gap),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var j = 0; j < cols; j++) ...[
+                      if (j > 0) SizedBox(width: gap),
+                      Expanded(child: i + j < children.length ? children[i + j] : const SizedBox.shrink()),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
-import '../widgets/dashboard_cards.dart';
+import '../widgets/skote_kit.dart';
 
 /// Dedicated clean Skote forms for:
 /// - Main Settings (no contact fields mixed in)
 /// - Contact Settings (pure contact fields)
 /// - How To Play (YouTube URL + dynamic steps list)
 /// - Slider Images (URL list + preview)
-/// - Withdraw Days (Monday-Sunday checkboxes)
+/// - Withdraw Days (Monday-Sunday Active/Inactive)
 class AdminSettingsScreen extends StatefulWidget {
   final String title;
   const AdminSettingsScreen({super.key, required this.title});
@@ -163,38 +163,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(widget.title.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded, size: 20)),
-                Text('Settings  /  ${widget.title}', style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        if (_loading)
-          Container(
-            decoration: skoteCardDecoration(),
-            padding: const EdgeInsets.all(40),
-            child: const Center(child: CircularProgressIndicator()),
-          )
-        else
-          _buildForm(),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => _loading ? const SkLoadingCard() : _buildForm();
 
   Widget _buildForm() {
     switch (_mode) {
@@ -213,9 +182,8 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
 
   Widget _buildMainSettingsForm() {
     return _card(
-      'App & Payment Settings',
       [
-        _twoCol([
+        _columns(4, [
           _field('Minimum Deposit (₹)', _minDeposit, number: true),
           _field('Minimum Withdraw (₹)', _minWithdraw, number: true),
           _field('Bonus Min Deposit (₹)', _bonusMin, number: true),
@@ -223,9 +191,9 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
           _field('UPI ID (for QR / Auto Pay)', _upiId),
           _field('App Share Link', _shareLink),
         ]),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         _field('Home Marquee Text', _marquee, maxLines: 2),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         _field('Withdraw Screen Marquee Text', _withdrawMarquee, maxLines: 2),
         const SizedBox(height: 18),
         _saveButton(() {
@@ -248,9 +216,8 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
 
   Widget _buildContactForm() {
     return _card(
-      'Contact Us Details',
       [
-        _twoCol([
+        _columns(4, [
           _field('WhatsApp Number (Home)', _waHome, number: true),
           _field('WhatsApp Number (Support)', _waSupport, number: true),
           _field('Call / Helpline Number', _callNo, number: true),
@@ -275,36 +242,34 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
 
   Widget _buildHowToPlayForm() {
     return _card(
-      'How To Play Content',
       [
-        _field('YouTube Tutorial Video URL', _youtubeUrl),
+        _field('Youtube Video URL ( How To Play )', _youtubeUrl),
         const SizedBox(height: 16),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Instructions Steps', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-            TextButton.icon(
-              onPressed: () => setState(() => _stepCtrls.add(TextEditingController())),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add Step'),
-            ),
+            const Text('How to Play Content', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            SkButton('Add Step',
+                small: true, onPressed: () => setState(() => _stepCtrls.add(TextEditingController()))),
           ],
         ),
         const SizedBox(height: 8),
         for (var i = 0; i < _stepCtrls.length; i++) ...[
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(child: _field('Step ${i + 1}', _stepCtrls[i])),
               const SizedBox(width: 8),
-              IconButton(
-                tooltip: 'Remove step',
+              SkButton(
+                'Delete',
+                outline: true,
+                color: AppColors.danger,
                 onPressed: _stepCtrls.length <= 1
                     ? null
                     : () => setState(() {
                           _stepCtrls[i].dispose();
                           _stepCtrls.removeAt(i);
                         }),
-                icon: const Icon(Icons.delete_outline, color: AppColors.danger),
               ),
             ],
           ),
@@ -323,191 +288,90 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   }
 
   Widget _buildSlidersForm() {
-    return _card(
-      'Slider Images Management',
-      [
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          children: [
-            SizedBox(
-              width: 360,
-              child: _field('Image URL (https://...)', _newSlideCtrl),
-            ),
-            SizedBox(
-              height: 38,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  final u = _newSlideCtrl.text.trim();
-                  if (u.isEmpty) return;
-                  setState(() {
-                    _sliders.add(u);
-                    _newSlideCtrl.clear();
-                  });
-                },
-                style: ElevatedButton.styleFrom(backgroundColor: AppColors.success, foregroundColor: Colors.white),
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Add Slide'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        if (_sliders.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('No slider images added yet.', style: TextStyle(color: AppColors.textMuted)),
-          )
-        else
-          Wrap(
-            spacing: 14,
-            runSpacing: 14,
-            children: List.generate(_sliders.length, (i) {
-              final url = _sliders[i];
-              return Container(
-                width: 220,
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppColors.borderLight),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      height: 110,
-                      child: Image.network(
-                        url,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const Center(
-                          child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text('Slide ${i + 1}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
-                          ),
-                          IconButton(
-                            constraints: const BoxConstraints(),
-                            padding: EdgeInsets.zero,
-                            icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.danger),
-                            onPressed: () => setState(() => _sliders.removeAt(i)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ),
-        const SizedBox(height: 18),
-        _saveButton(() => _save('sliders', {'images': _sliders})),
-      ],
-    );
-  }
-
-  Widget _buildWithdrawDaysForm() {
-    return _card(
-      'Withdraw Allowed Days',
-      [
-        const Text(
-          'Select the days when players are allowed to submit withdrawal requests.',
-          style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-        ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          children: _weekDays.map((d) {
-            return SizedBox(
-              width: 170,
-              child: CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text(d, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
-                value: _daysEnabled[d] ?? true,
-                activeColor: AppColors.primary,
-                onChanged: (v) => setState(() => _daysEnabled[d] = v ?? false),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 18),
-        _saveButton(() => _save('withdraw_days', Map<String, dynamic>.from(_daysEnabled))),
-      ],
-    );
-  }
-
-  Widget _card(String heading, List<Widget> children) {
-    return Container(
-      decoration: skoteCardDecoration(),
-      padding: const EdgeInsets.all(22),
+    return SkCard(
+      title: 'Slider Image List',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(heading, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 16),
-          ...children,
+          SkGrid(cols: [
+            SkCol(8, _field('Image URL (https://...)', _newSlideCtrl)),
+            SkCol(
+              3,
+              SkButton('Add Slider Image', block: true, onPressed: () {
+                final url = _newSlideCtrl.text.trim();
+                if (url.isEmpty) return;
+                setState(() {
+                  _sliders.add(url);
+                  _newSlideCtrl.clear();
+                });
+              }),
+            ),
+          ]),
+          const SizedBox(height: 20),
+          SkTable(
+            minWidth: 520,
+            headers: const ['#', 'Slider Image', 'Image URL', 'Action'],
+            empty: 'No slider images added yet',
+            rows: [
+              for (final (i, url) in _sliders.indexed)
+                [
+                  '${i + 1}',
+                  SizedBox(
+                    width: 120,
+                    height: 44,
+                    child: Image.network(
+                      url,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          const Icon(Icons.broken_image_outlined, color: AppColors.textMuted),
+                    ),
+                  ),
+                  url,
+                  SkButton('Delete',
+                      small: true,
+                      outline: true,
+                      color: AppColors.danger,
+                      onPressed: () => setState(() => _sliders.removeAt(i))),
+                ],
+            ],
+          ),
+          const SizedBox(height: 20),
+          _saveButton(() => _save('sliders', {'images': _sliders})),
         ],
       ),
     );
   }
 
-  Widget _twoCol(List<Widget> items) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 650;
-        final w = wide ? (constraints.maxWidth - 20) / 2 : constraints.maxWidth;
-        return Wrap(
-          spacing: 20,
-          runSpacing: 14,
-          children: items.map((item) => SizedBox(width: w, child: item)).toList(),
-        );
-      },
-    );
-  }
-
-  Widget _field(String label, TextEditingController ctrl, {bool number = false, int maxLines = 1}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
-        const SizedBox(height: 5),
-        TextField(
-          controller: ctrl,
-          maxLines: maxLines,
-          keyboardType: number ? TextInputType.number : TextInputType.text,
-          style: const TextStyle(fontSize: 13),
-          decoration: InputDecoration(
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+  Widget _buildWithdrawDaysForm() {
+    return _card([
+      for (final d in _weekDays)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 280),
+            child: SkField(
+              d,
+              SkSelect<bool>(
+                value: _daysEnabled[d] ?? true,
+                items: const [(true, 'Active'), (false, 'Inactive')],
+                onChanged: (v) => setState(() => _daysEnabled[d] = v ?? false),
+              ),
+            ),
           ),
         ),
-      ],
-    );
+      _saveButton(() => _save('withdraw_days', Map<String, dynamic>.from(_daysEnabled))),
+    ]);
   }
 
-  Widget _saveButton(VoidCallback onPressed) {
-    return SizedBox(
-      height: 40,
-      child: ElevatedButton(
-        onPressed: _saving ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-        ),
-        child: Text(_saving ? 'Saving...' : 'Submit', style: const TextStyle(fontWeight: FontWeight.w600)),
-      ),
-    );
-  }
+  Widget _card(List<Widget> children) => SkCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+      );
+
+  Widget _columns(int span, List<Widget> fields) => SkGrid(cols: [for (final f in fields) SkCol(span, f)]);
+
+  Widget _field(String label, TextEditingController ctrl, {bool number = false, int maxLines = 1}) =>
+      SkField(label, SkInput(ctrl, number: number, maxLines: maxLines));
+
+  Widget _saveButton(VoidCallback onPressed) =>
+      SkButton(_saving ? 'Saving...' : 'Submit', onPressed: _saving ? null : onPressed);
 }

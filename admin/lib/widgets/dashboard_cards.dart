@@ -1,20 +1,10 @@
 import 'package:flutter/material.dart';
+
 import '../data/static_dashboard_data.dart';
 import '../theme/app_theme.dart';
+import 'skote_kit.dart';
 
-BoxDecoration skoteCardDecoration() {
-  return BoxDecoration(
-    color: AppColors.cardBg,
-    borderRadius: BorderRadius.circular(4),
-    boxShadow: [
-      BoxShadow(
-        color: const Color(0xFF12263F).withValues(alpha: 0.03),
-        blurRadius: 24,
-        offset: const Offset(0, 12),
-      ),
-    ],
-  );
-}
+export 'skote_kit.dart';
 
 class WelcomeBannerCard extends StatelessWidget {
   final int approvedUsers;
@@ -32,124 +22,71 @@ class WelcomeBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isNarrow = MediaQuery.of(context).size.width < 600;
-    final bannerHeight = isNarrow ? 120.0 : 170.0;
-    final avatarRadius = isNarrow ? 26.0 : 34.0;
+    final narrow = MediaQuery.of(context).size.width < 600;
+    final bannerHeight = narrow ? 124.0 : 187.0;
 
     return Container(
       decoration: skoteCardDecoration(),
       clipBehavior: Clip.antiAlias,
+      height: bannerHeight + (narrow ? 132 : 142),
       child: Stack(
         children: [
-          Column(
-            children: [
-              // Top soft-primary banner matching Skote .bg-soft-primary
-              Container(
-                width: double.infinity,
-                height: bannerHeight,
-                color: AppColors.softPrimary,
-                padding: EdgeInsets.fromLTRB(
-                  isNarrow ? 16 : 24,
-                  isNarrow ? 16 : 20,
-                  isNarrow ? 8 : 24,
-                  0,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Welcome Back !',
-                            style: TextStyle(
-                              color: AppColors.primary,
-                              fontSize: isNarrow ? 15 : 17,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Admin Dashboard',
-                            style: TextStyle(
-                              color: AppColors.primary,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: Image.asset(
-                        'assets/images/profile-img.png',
-                        height: isNarrow ? 98 : 152,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const Icon(
-                          Icons.laptop_mac_rounded,
-                          size: 46,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // Bottom white section
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  isNarrow ? 16 : 24,
-                  isNarrow ? 16 : 22,
-                  isNarrow ? 16 : 24,
-                  isNarrow ? 20 : 28,
-                ),
-                child: Row(
-                  children: [
-                    SizedBox(width: isNarrow ? 76 : 220),
-                    Expanded(
-                      child: Wrap(
-                        spacing: isNarrow ? 24 : 96,
-                        runSpacing: 12,
-                        children: [
-                          _buildStatBlock('$approvedUsers', 'Approved Users', onTap: onApprovedTap),
-                          _buildStatBlock('$unapprovedUsers', 'Unapproved Users', onTap: onUnapprovedTap),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          // Overlapping circular avatar on left
+          Container(height: bannerHeight, color: AppColors.softPrimary),
           Positioned(
-            left: isNarrow ? 16 : 24,
-            top: bannerHeight - avatarRadius,
+            right: narrow ? 6 : 14,
+            top: narrow ? 26 : 18,
+            height: bannerHeight - (narrow ? 26 : 18),
+            child: Image.asset(
+              'assets/images/profile-img.png',
+              fit: BoxFit.fitHeight,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
+          ),
+          const Positioned(
+            left: 16,
+            top: 16,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Welcome Back !',
+                  style: TextStyle(color: AppColors.primary, fontSize: 16.25, fontWeight: FontWeight.w500),
+                ),
+                SizedBox(height: 5),
+                Text('Admin Dashboard', style: TextStyle(color: AppColors.primary, fontSize: 13)),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 20,
+            top: bannerHeight - 26,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: AppColors.cardBg,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: const Color(0xFFEFF2F7), width: 1),
-                  ),
-                  child: CircleAvatar(
-                    radius: avatarRadius,
+                  padding: const EdgeInsets.all(4),
+                  decoration: const BoxDecoration(color: Color(0xFFF6F6F6), shape: BoxShape.circle),
+                  child: const CircleAvatar(
+                    radius: 32,
                     backgroundColor: AppColors.softPrimary,
-                    backgroundImage: const AssetImage('assets/images/avatar-1.jpg'),
+                    backgroundImage: AssetImage('assets/images/avatar-1.jpg'),
                   ),
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Admin',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textDark,
-                  ),
-                ),
+                const SizedBox(height: 30),
+                const Text('Admin', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: bannerHeight + 22,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Spacer(flex: 35),
+                Expanded(flex: 33, child: _stat('$approvedUsers', 'Approved Users', onApprovedTap)),
+                Expanded(flex: 32, child: _stat('$unapprovedUsers', 'Unapproved Users', onUnapprovedTap)),
               ],
             ),
           ),
@@ -158,41 +95,17 @@ class WelcomeBannerCard extends StatelessWidget {
     );
   }
 
-  Widget _buildStatBlock(String value, String label, {VoidCallback? onTap}) {
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textDark,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 13,
-            color: AppColors.textMuted,
-          ),
-        ),
-      ],
-    );
-    if (onTap == null) return content;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: InkWell(
+  Widget _stat(String value, String label, VoidCallback? onTap) => InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: content,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+            const SizedBox(height: 6),
+            Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+          ],
         ),
-      ),
-    );
-  }
+      );
 }
 
 class KpiStatCard extends StatelessWidget {
@@ -203,55 +116,78 @@ class KpiStatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final card = Container(
+    return Container(
       decoration: skoteCardDecoration(),
-      padding: const EdgeInsets.all(20),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(4),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(
               children: [
-                Text(
-                  data.label,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textMuted,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        data.label,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(data.value, style: const TextStyle(fontSize: 19.5, fontWeight: FontWeight.w500)),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  data.value,
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textDark,
-                  ),
-                ),
+                const SizedBox(width: 8),
+                _KpiIcon(data.icon),
               ],
             ),
           ),
-          Container(
-            width: 48,
-            height: 48,
-            decoration: const BoxDecoration(
-              color: AppColors.primary,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              data.icon,
-              color: Colors.white,
-              size: 22,
-            ),
-          ),
-        ],
+        ),
       ),
     );
-    if (onTap == null) return card;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(onTap: onTap, child: card),
+  }
+}
+
+/// Round primary icon with the two diagonal light streaks.
+class _KpiIcon extends StatelessWidget {
+  final IconData icon;
+  const _KpiIcon(this.icon);
+
+  @override
+  Widget build(BuildContext context) {
+    Widget streak(double width, double dx) => Transform.translate(
+          offset: Offset(dx, 0),
+          child: Transform.rotate(
+            angle: 0.56,
+            child: Container(width: width, height: 80, color: Colors.white.withValues(alpha: 0.1)),
+          ),
+        );
+
+    return Container(
+      width: 48,
+      height: 48,
+      clipBehavior: Clip.antiAlias,
+      decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+      child: OverflowBox(
+        maxHeight: 80,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            streak(8, -12),
+            streak(12, 2),
+            Icon(icon, color: Colors.white, size: 24),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -270,64 +206,36 @@ class SingleAnkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accentColor = AppColors.ankColors[ankNumber % 10];
+    final accent = AppColors.ankColors[ankNumber % 10];
     return Container(
       decoration: BoxDecoration(
         color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: accentColor, width: 1),
+        border: Border.all(color: accent),
       ),
-      clipBehavior: Clip.antiAlias,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-            child: Text(
-              'Total Bids $totalBids',
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w500,
-                color: AppColors.primary,
-              ),
+          const SizedBox(height: 5),
+          Text(
+            'Total Bids $totalBids',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: AppColors.primary),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              child: Text('$totalBidAmount', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w500)),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-            child: Column(
-              children: [
-                Text(
-                  '$totalBidAmount',
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textDark,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Total Bid Amount',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
+          const Text('Total Bid Amount', textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),
+          const SizedBox(height: 8),
           Container(
-            width: double.infinity,
-            color: accentColor,
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            color: accent,
+            height: 21,
             alignment: Alignment.center,
-            child: Text(
-              'Ank $ankNumber',
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: Colors.white,
-              ),
-            ),
+            child: Text('Ank $ankNumber', style: const TextStyle(fontSize: 13, height: 1.2, color: Colors.white)),
           ),
         ],
       ),

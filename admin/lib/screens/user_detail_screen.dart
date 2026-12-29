@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/web_actions.dart';
-import '../widgets/dashboard_cards.dart';
+import '../widgets/skote_kit.dart';
 import '../widgets/whatsapp_icon.dart';
 
 /// Full user profile, bank/UPI details, actions, and all 7 history tables (matches userviews.php).
@@ -186,33 +186,15 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Back to User List',
-                  onPressed: widget.onBack,
-                  icon: const Icon(Icons.arrow_back, size: 20),
-                ),
-                const Text('USER DETAILS', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-              ],
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded, size: 20)),
-                const Text('User Management  /  User Details', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-              ],
-            ),
-          ],
+        SkPageTitle(
+          title: 'User Details',
+          parent: 'User Management',
+          current: 'User Details',
+          trailing: Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: SkButton('Back', small: true, outline: true, onPressed: widget.onBack),
+          ),
         ),
-        const SizedBox(height: 16),
         if (_loading)
           Container(
             decoration: skoteCardDecoration(),
@@ -227,25 +209,25 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
           )
         else ...[
           _buildTopProfileCard(),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildSummaryButtons(),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildPersonalInfoCard(),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildPaymentInfoCard(),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildSimpleAmountTable('Fund Credit (Admin)', _adminCredits, isCredit: true),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildSimpleAmountTable('Fund Debit (Admin)', _adminDebits, isCredit: false),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildRequestsTable('Add Fund Request (UPI)', _deposits, isDeposit: true),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildRequestsTable('Withdraw Fund', _withdraws, isDeposit: false),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildBidsTable('Bid History', _bids, winningOnly: false),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildTransactionsCard(),
-          const SizedBox(height: 18),
+          const SizedBox(height: kGap),
           _buildBidsTable('Winning History Report', _winnings, winningOnly: true),
         ],
       ],
@@ -258,7 +240,7 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     final mobile = '${_user['mobile'] ?? ''}';
     final isActive = _user['is_active'] == 1 || _user['is_active'] == true;
     final canBet = _user['can_bet'] == 1 || _user['can_bet'] == true;
-    final balance = '${_user['wallet_balance'] ?? 0}';
+    final balance = fmtNum(_user['wallet_balance']);
     final bannerHeight = isNarrow ? 155.0 : 145.0;
 
     return Container(
@@ -443,10 +425,10 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
 
   Widget _buildSummaryButtons() {
     final items = [
-      ('Total Deposit : ₹${_summary['total_deposit'] ?? 0}', AppColors.success),
-      ('Total Withdraw : ₹${_summary['total_withdraw'] ?? 0}', AppColors.danger),
-      ('Total Bid : ₹${_summary['total_bid'] ?? 0}', const Color(0xFF50A5F1)),
-      ('Total Winning : ₹${_summary['total_winning'] ?? 0}', const Color(0xFFF1B44C)),
+      ('Total Deposit : ₹${fmtNum(_summary['total_deposit'])}', AppColors.success),
+      ('Total Withdraw : ₹${fmtNum(_summary['total_withdraw'])}', AppColors.danger),
+      ('Total Bid : ₹${fmtNum(_summary['total_bid'])}', const Color(0xFF50A5F1)),
+      ('Total Winning : ₹${fmtNum(_summary['total_winning'])}', const Color(0xFFF1B44C)),
     ];
     return Wrap(
       spacing: 12,
@@ -468,8 +450,8 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       ('Email', '${_user['email'] ?? '-'}'),
       ('Mobile', mobile),
       ('Referral Code', '${_user['referral_code'] ?? '-'}'),
-      ('Creation Date', '${_user['created_at'] ?? '-'}'),
-      ('Last Login', '${_user['last_login_at'] ?? '-'}'),
+      ('Creation Date', fmtDateTime(_user['created_at'])),
+      ('Last Login', fmtDateTime(_user['last_login_at'] ?? '-')),
     ]);
   }
 
@@ -541,14 +523,14 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       ['#', 'Amount', 'Remark', 'Date', 'Status'],
       rows
           .map((r) => [
-                Text('${r['id']}', style: const TextStyle(fontSize: 12.5)),
-                Text('₹${r['amount'] ?? 0}',
+                Text('${r['id']}', style: const TextStyle(fontSize: 13)),
+                Text('₹${fmtNum(r['amount'])}',
                     style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: isCredit ? AppColors.success : AppColors.danger)),
-                Text('${r['remark'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
-                Text('${r['created_at'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
+                Text('${r['remark'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                Text(fmtDateTime(r['created_at']), style: const TextStyle(fontSize: 13)),
                 Text(isCredit ? 'Credited' : 'Debited',
                     style: TextStyle(fontSize: 12, color: isCredit ? AppColors.success : AppColors.danger)),
               ])
@@ -562,12 +544,12 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       ['#', 'Method', 'Amount', isDeposit ? 'UTR / Ref' : 'Payout Detail', 'Date', 'Status'],
       rows
           .map((r) => [
-                Text('${r['id']}', style: const TextStyle(fontSize: 12.5)),
-                Text('${r['method'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
-                Text('₹${r['amount'] ?? 0}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                Text('${r['id']}', style: const TextStyle(fontSize: 13)),
+                Text(fmtMode(r['method']), style: const TextStyle(fontSize: 13)),
+                Text('₹${fmtNum(r['amount'])}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 Text('${(isDeposit ? r['txn_ref'] : r['payout_detail']) ?? '-'}',
-                    style: const TextStyle(fontSize: 12.5)),
-                Text('${r['created_at'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
+                    style: const TextStyle(fontSize: 13)),
+                Text(fmtDateTime(r['created_at']), style: const TextStyle(fontSize: 13)),
                 _statusBadge('${r['status'] ?? 'pending'}'),
               ])
           .toList(),
@@ -580,17 +562,17 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       ['#', 'Game Name', 'Game Type', 'Session', 'Number', 'Points', if (winningOnly) 'Won Point', 'Status', 'Date'],
       rows
           .map((b) => [
-                Text('${b['id']}', style: const TextStyle(fontSize: 12.5)),
-                Text('${b['market_name'] ?? ''}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
-                Text('${b['mode_key'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
-                Text('${b['session'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
-                Text('${b['number_val'] ?? ''}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                Text('₹${b['points'] ?? 0}', style: const TextStyle(fontSize: 12.5)),
+                Text('${b['id']}', style: const TextStyle(fontSize: 13)),
+                Text('${b['market_name'] ?? ''}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                Text(fmtMode(b['mode_key']), style: const TextStyle(fontSize: 13)),
+                Text(fmtMode(b['session']), style: const TextStyle(fontSize: 13)),
+                Text('${b['number_val'] ?? ''}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                Text('₹${fmtNum(b['points'])}', style: const TextStyle(fontSize: 13)),
                 if (winningOnly)
-                  Text('₹${b['won_amount'] ?? 0}',
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.success)),
+                  Text('₹${fmtNum(b['won_amount'])}',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.success)),
                 _statusBadge('${b['status'] ?? 'pending'}'),
-                Text('${b['bid_date'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
+                Text(fmtDay(b['bid_date']), style: const TextStyle(fontSize: 13)),
               ])
           .toList(),
     );
@@ -635,21 +617,21 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                 .map((t) {
                   final isCr = t['direction'] == 'credit';
                   return [
-                    Text('${t['id']}', style: const TextStyle(fontSize: 12.5)),
+                    Text('${t['id']}', style: const TextStyle(fontSize: 13)),
                     Text(isCr ? 'CREDIT' : 'DEBIT',
                         style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
                             color: isCr ? AppColors.success : AppColors.danger)),
-                    Text('${t['source'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
-                    Text('${isCr ? '+' : '-'}₹${t['amount'] ?? 0}',
+                    Text('${t['source'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                    Text('${isCr ? '+' : '-'}₹${fmtNum(t['amount'])}',
                         style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: isCr ? AppColors.success : AppColors.danger)),
-                    Text('₹${t['balance_after'] ?? 0}', style: const TextStyle(fontSize: 12.5)),
-                    Text('${t['remark'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
-                    Text('${t['created_at'] ?? ''}', style: const TextStyle(fontSize: 12)),
+                    Text('₹${fmtNum(t['balance_after'])}', style: const TextStyle(fontSize: 13)),
+                    Text('${t['remark'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                    Text(fmtDateTime(t['created_at']), style: const TextStyle(fontSize: 12)),
                   ];
                 })
                 .toList(),
@@ -659,79 +641,16 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     );
   }
 
-  Widget _tabChip(String label, int idx) {
-    final selected = _txTab == idx;
-    return ChoiceChip(
-      label: Text(label, style: TextStyle(fontSize: 12, color: selected ? Colors.white : AppColors.textDark)),
-      selected: selected,
-      selectedColor: AppColors.primary,
-      onSelected: (_) => setState(() => _txTab = idx),
-    );
-  }
+  Widget _tabChip(String label, int idx) =>
+      SkButton(label, small: true, outline: _txTab != idx, onPressed: () => setState(() => _txTab = idx));
 
-  Widget _tableCard(String title, List<String> headers, List<List<Widget>> rows) {
-    return Container(
-      decoration: skoteCardDecoration(),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 12),
-          _buildDataTable(headers, rows),
-        ],
-      ),
-    );
-  }
+  Widget _tableCard(String title, List<String> headers, List<List<Widget>> rows) =>
+      SkCard(title: title, child: _buildDataTable(headers, rows));
 
-  Widget _buildDataTable(List<String> headers, List<List<Widget>> rows) {
-    if (rows.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 14),
-        child: Text('No records found.', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-      );
-    }
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 700),
-        child: Table(
-          border: TableBorder.all(color: AppColors.borderLight, width: 1),
-          children: [
-            TableRow(
-              decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
-              children: headers
-                  .map((h) => Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                        child: Text(h, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                      ))
-                  .toList(),
-            ),
-            ...rows.map((cells) => TableRow(
-                  children: cells
-                      .map((w) => Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            child: w,
-                          ))
-                      .toList(),
-                )),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildDataTable(List<String> headers, List<List<Widget>> rows) => SkTable(headers: headers, rows: rows);
 
-  Widget _statusBadge(String status) {
-    final s = status.toLowerCase();
-    final c = (s == 'approved' || s == 'won' || s == 'success')
-        ? AppColors.success
-        : (s == 'rejected' || s == 'lost' || s == 'reverted')
-            ? AppColors.danger
-            : AppColors.primary;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(10)),
-      child: Text(s, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500)),
-    );
-  }
+  Widget _statusBadge(String status) => switch (status.toLowerCase()) {
+        'approved' || 'rejected' => SkBadge.request(status.toLowerCase()),
+        final s => SkBadge.bid(s),
+      };
 }

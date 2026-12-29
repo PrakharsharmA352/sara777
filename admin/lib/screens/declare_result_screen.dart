@@ -2,17 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../services/admin_api.dart';
 import '../theme/app_theme.dart';
-import '../widgets/dashboard_cards.dart';
+import '../widgets/skote_kit.dart';
 
 class DeclareResultScreen extends StatefulWidget {
-  final String title;
   final int? initialMarketId;
   final String? initialDate;
   final String? initialSession;
 
   const DeclareResultScreen({
     super.key,
-    this.title = 'DECLARE RESULT',
     this.initialMarketId,
     this.initialDate,
     this.initialSession,
@@ -23,8 +21,8 @@ class DeclareResultScreen extends StatefulWidget {
 }
 
 class _DeclareResultScreenState extends State<DeclareResultScreen> {
-  final _dateCtrl = TextEditingController(text: DateTime.now().toIso8601String().split('T').first);
-  final _filterDateCtrl = TextEditingController(text: DateTime.now().toIso8601String().split('T').first);
+  String _date = isoToday();
+  String _historyDate = isoToday();
   final _pannaCtrl = TextEditingController();
   final _digitCtrl = TextEditingController();
 
@@ -42,7 +40,7 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
   void initState() {
     super.initState();
     if (widget.initialDate != null && widget.initialDate!.isNotEmpty) {
-      _dateCtrl.text = widget.initialDate!;
+      _date = widget.initialDate!;
     }
     if (widget.initialSession != null && (widget.initialSession == 'open' || widget.initialSession == 'close')) {
       _selectedSession = widget.initialSession!;
@@ -52,8 +50,6 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
 
   @override
   void dispose() {
-    _dateCtrl.dispose();
-    _filterDateCtrl.dispose();
     _pannaCtrl.dispose();
     _digitCtrl.dispose();
     super.dispose();
@@ -96,7 +92,7 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
     final sess = '${item['session'] ?? 'open'}'.toLowerCase();
     setState(() {
       _selectedMarketId = mid;
-      if (date.isNotEmpty) _dateCtrl.text = date;
+      if (date.isNotEmpty) _date = date;
       _selectedSession = sess == 'close' ? 'close' : 'open';
       _showDeclareInputs = true;
       _previewWinners = [];
@@ -108,7 +104,7 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
 
   Future<void> _loadHistory() async {
     try {
-      final res = await AdminApi.instance.get('/admin/results', query: {'date': _filterDateCtrl.text.trim()});
+      final res = await AdminApi.instance.get('/admin/results', query: {'date': _historyDate});
       if (res is List && mounted) {
         setState(() => _history = res.cast<Map<String, dynamic>>());
       }
@@ -135,11 +131,12 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
             (m) => (int.tryParse('${m['id']}') ?? 0) == _selectedMarketId,
             orElse: () => {'name': 'Selected Market'},
           )['name'];
-      final ok = await _confirmDialog(
-        'Confirm Result Declaration',
-        'Declare ${_selectedSession.toUpperCase()} result ${_pannaCtrl.text.trim()} (Digit ${_digitCtrl.text.trim()}) for $mName on ${_dateCtrl.text.trim()}?\n\nThis will immediately credit winning players.',
-        confirmLabel: 'DECLARE',
-        confirmColor: AppColors.success,
+      final ok = await skConfirm(
+        context,
+        title: 'Confirm Result Declaration',
+        message: 'Declare ${_selectedSession.toUpperCase()} result ${_pannaCtrl.text.trim()} (Digit ${_digitCtrl.text.trim()}) for $mName on ${fmtDay(_date)}?\n\nThis will immediately credit winning players.',
+        yes: 'DECLARE',
+        color: AppColors.success,
       );
       if (!ok) return;
     }
@@ -147,7 +144,7 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
     try {
       final data = await AdminApi.instance.post('/admin/results/declare', {
         'market_id': _selectedMarketId,
-        'result_date': _dateCtrl.text.trim(),
+        'result_date': _date,
         'session': _selectedSession,
         'panna': _pannaCtrl.text.trim(),
         'preview': preview,
@@ -174,11 +171,12 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
   }
 
   Future<void> _revert(int marketId, String date, String session) async {
-    final ok = await _confirmDialog(
-      'Confirm Revert',
-      'Revert ${session.toUpperCase()} result on $date? All bids for this session will be refunded and any winning payouts reversed.',
-      confirmLabel: 'Revert',
-      confirmColor: AppColors.danger,
+    final ok = await skConfirm(
+      context,
+      title: 'Confirm Revert',
+      message: 'Revert ${session.toUpperCase()} result on $date? All bids for this session will be refunded and any winning payouts reversed.',
+      yes: 'Revert',
+      color: AppColors.danger,
     );
     if (!ok) return;
     try {
@@ -194,30 +192,6 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
     }
   }
 
-  Future<bool> _confirmDialog(
-    String title,
-    String body, {
-    required String confirmLabel,
-    required Color confirmColor,
-  }) async {
-    final res = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        content: Text(body, style: const TextStyle(fontSize: 13.5)),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(backgroundColor: confirmColor, foregroundColor: Colors.white),
-            child: Text(confirmLabel),
-          ),
-        ],
-      ),
-    );
-    return res == true;
-  }
-
   void _toast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -226,463 +200,218 @@ class _DeclareResultScreenState extends State<DeclareResultScreen> {
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            const Text('Dashboards  /  Declare Result', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-          ],
-        ),
-        const SizedBox(height: 20),
-        if (_overdueLoading || _overdue.isNotEmpty) ...[
-          _buildOverdueCard(),
-          const SizedBox(height: 20),
-        ],
-        Container(
-          decoration: skoteCardDecoration(),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Select Game', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 16,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                children: [
-                  _fieldBox(
-                    'Result Date',
-                    SizedBox(
-                      width: 180,
-                      child: TextField(
-                        controller: _dateCtrl,
-                        style: const TextStyle(fontSize: 13),
-                        decoration: _dec().copyWith(
-                          suffixIcon: IconButton(
-                            icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                            onPressed: () async {
-                              final initial = DateTime.tryParse(_dateCtrl.text.trim()) ?? DateTime.now();
-                              final picked = await showDatePicker(
-                                context: context,
-                                initialDate: initial,
-                                firstDate: DateTime(2024),
-                                lastDate: DateTime.now().add(const Duration(days: 1)),
-                              );
-                              if (picked != null) {
-                                setState(() => _dateCtrl.text = picked.toIso8601String().split('T').first);
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  _fieldBox(
-                    'Game Name',
-                    SizedBox(
-                      width: 260,
-                      child: DropdownButtonFormField<int>(
-                        initialValue: _selectedMarketId > 0 ? _selectedMarketId : null,
-                        isExpanded: true,
-                        decoration: _dec(),
-                        items: _markets
-                            .map((m) => DropdownMenuItem(
-                                  value: int.tryParse('${m['id']}') ?? 0,
-                                  child: Text('${m['name']} (${m['open_time']} - ${m['close_time']})',
-                                      style: const TextStyle(fontSize: 13)),
-                                ))
-                            .toList(),
-                        onChanged: (v) => setState(() => _selectedMarketId = v ?? 0),
-                      ),
-                    ),
-                  ),
-                  _fieldBox(
-                    'Session',
-                    SizedBox(
-                      width: 150,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _selectedSession,
-                        decoration: _dec(),
-                        items: const [
-                          DropdownMenuItem(value: 'open', child: Text('Open', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: 'close', child: Text('Close', style: TextStyle(fontSize: 13))),
-                        ],
-                        onChanged: (v) => setState(() => _selectedSession = v ?? 'open'),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    height: 38,
-                    child: ElevatedButton(
-                      onPressed: () => setState(() => _showDeclareInputs = true),
-                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                      child: const Text('Go', style: TextStyle(fontSize: 13)),
-                    ),
-                  ),
-                ],
-              ),
-              if (_showDeclareInputs) ...[
-                const SizedBox(height: 20),
-                const Divider(),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.end,
-                  children: [
-                    _fieldBox(
-                      'Panna (3 digits)',
-                      SizedBox(
-                        width: 160,
-                        child: TextField(
-                          controller: _pannaCtrl,
-                          keyboardType: TextInputType.number,
-                          maxLength: 3,
-                          onChanged: _onPannaChanged,
-                          style: const TextStyle(fontSize: 13),
-                          decoration: _dec(hint: 'Enter Panna').copyWith(counterText: ''),
-                        ),
-                      ),
-                    ),
-                    _fieldBox(
-                      'Digit',
-                      SizedBox(
-                        width: 120,
-                        child: TextField(
-                          controller: _digitCtrl,
-                          readOnly: true,
-                          style: const TextStyle(fontSize: 13),
-                          decoration: _dec(hint: 'Auto'),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      height: 38,
-                      child: ElevatedButton(
-                        onPressed: _loading ? null : () => _submitDeclare(preview: true),
-                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                        child: const Text('Show Winner', style: TextStyle(fontSize: 13)),
-                      ),
-                    ),
-                    SizedBox(
-                      height: 38,
-                      child: ElevatedButton(
-                        onPressed: _loading ? null : () => _submitDeclare(preview: false),
-                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.success, foregroundColor: Colors.white),
-                        child: const Text('DECLARE', style: TextStyle(fontSize: 13)),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_previewWinners.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text('Matching Winners (${_previewWinners.length})',
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 8),
-                  for (final w in _previewWinners)
-                    ListTile(
-                      dense: true,
-                      title: Text('${w['user_name']} (${w['mobile']})'),
-                      subtitle: Text('${w['mode_key']} • ${w['number_val']} • Bid ₹${w['points']}'),
-                      trailing: Text('Win ₹${w['won_amount']}',
-                          style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w700)),
-                    ),
-                ],
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        Container(
-          decoration: skoteCardDecoration(),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 190,
-                      child: TextField(
-                        controller: _filterDateCtrl,
-                        readOnly: true,
-                        onTap: () async {
-                          final initial = DateTime.tryParse(_filterDateCtrl.text.trim()) ?? DateTime.now();
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: initial,
-                            firstDate: DateTime(2024),
-                            lastDate: DateTime.now().add(const Duration(days: 1)),
-                          );
-                          if (picked != null) {
-                            setState(() => _filterDateCtrl.text = picked.toIso8601String().split('T').first);
-                            _loadHistory();
-                          }
-                        },
-                        style: const TextStyle(fontSize: 13),
-                        decoration: _dec().copyWith(
-                          labelText: 'Result Date',
-                          suffixIcon: const Icon(Icons.calendar_today_outlined, size: 16),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    ElevatedButton(
-                      onPressed: _loadHistory,
-                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                      child: const Text('Filter'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const Text('Today Result History', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 12),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 920),
-                    child: Table(
-                      border: TableBorder.all(color: AppColors.borderLight, width: 1),
-                      children: [
-                        TableRow(
-                          decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
-                          children: [
-                            _th('#'),
-                            _th('Game Name'),
-                            _th('Result Date'),
-                            _th('Open Declare Time'),
-                            _th('Close Declare Time'),
-                            _th('Open Number'),
-                            _th('Close Number'),
-                            _th('Action'),
-                          ],
-                        ),
-                        if (_history.isEmpty)
-                          TableRow(
-                            children: [
-                              _td(const Text('-', style: TextStyle(fontSize: 13))),
-                              _td(const Text('No results declared for this date',
-                                  style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
-                              _td(const Text('-')),
-                              _td(const Text('-')),
-                              _td(const Text('-')),
-                              _td(const Text('-')),
-                              _td(const Text('-')),
-                              _td(const Text('-')),
-                            ],
-                          )
-                        else
-                          ..._history.asMap().entries.map((entry) {
-                            final idx = entry.key + 1;
-                            final row = entry.value;
-                            final mid = int.tryParse('${row['market_id']}') ?? 0;
-                            final d = '${row['result_date'] ?? ''}';
-                            return TableRow(
-                              children: [
-                                _td(Text('$idx', style: const TextStyle(fontSize: 13))),
-                                _td(Text('${row['market_name'] ?? ''}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
-                                _td(Text(d, style: const TextStyle(fontSize: 13))),
-                                _td(Text('${row['open_declared_at'] ?? '-'}', style: const TextStyle(fontSize: 12))),
-                                _td(Text('${row['close_declared_at'] ?? '-'}', style: const TextStyle(fontSize: 12))),
-                                _td(Text('${row['open_panna'] ?? '***'}-${row['open_digit'] ?? '*'}',
-                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                                _td(Text('${row['close_digit'] ?? '*'}-${row['close_panna'] ?? '***'}',
-                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                                _td(Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: [
-                                    if (row['open_panna'] != null)
-                                      ElevatedButton.icon(
-                                        onPressed: () => _revert(mid, d, 'open'),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.danger,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                          minimumSize: const Size(0, 28),
-                                        ),
-                                        icon: const Icon(Icons.delete_outline, size: 14),
-                                        label: const Text('Delete Open', style: TextStyle(fontSize: 11)),
-                                      ),
-                                    if (row['close_panna'] != null)
-                                      ElevatedButton.icon(
-                                        onPressed: () => _revert(mid, d, 'close'),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.danger,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                          minimumSize: const Size(0, 28),
-                                        ),
-                                        icon: const Icon(Icons.delete_outline, size: 14),
-                                        label: const Text('Delete Close', style: TextStyle(fontSize: 11)),
-                                      ),
-                                    if (row['open_panna'] == null && row['close_panna'] == null)
-                                      const Text('-', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                                  ],
-                                )),
-                              ],
-                            );
-                          }),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        if (_overdue.isNotEmpty) ...[_buildOverdueCard(), const SizedBox(height: kGap)],
+        _buildSelectCard(),
+        const SizedBox(height: kGap),
+        _buildHistoryCard(),
       ],
     );
   }
 
-  Widget _buildOverdueCard() {
-    return Container(
-      decoration: skoteCardDecoration().copyWith(
-        border: Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
-      ),
-      padding: const EdgeInsets.all(18),
+  Widget _buildSelectCard() {
+    return SkCard(
+      title: 'Select Game',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Pending / Overdue Results (${_overdue.length})',
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.danger,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Refresh overdue list',
-                onPressed: _overdueLoading ? null : _loadOverdue,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Games whose scheduled time has passed but result is not yet declared. Declare manually to settle pending bids.',
-            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 12),
-          if (_overdueLoading && _overdue.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-            )
-          else
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 720),
-                child: Table(
-                  border: TableBorder.all(color: AppColors.borderLight, width: 1),
-                  children: [
-                    TableRow(
-                      decoration: const BoxDecoration(color: Color(0xFFFFF5F5)),
-                      children: [
-                        _th('Game Name'),
-                        _th('Date'),
-                        _th('Session'),
-                        _th('Time'),
-                        _th('Pending Bids'),
-                        _th('Action'),
-                      ],
-                    ),
-                    ..._overdue.map((item) {
-                      final sess = '${item['session'] ?? 'open'}'.toUpperCase();
-                      final isCloseBlocked = sess == 'CLOSE' && item['open_declared'] != true;
-                      final bidsCount = int.tryParse('${item['pending_bids_count'] ?? 0}') ?? 0;
-                      final pts = item['pending_points'] ?? 0;
-                      return TableRow(
-                        children: [
-                          _td(Text('${item['market_name'] ?? ''}',
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                          _td(Text('${item['result_date'] ?? ''}', style: const TextStyle(fontSize: 12.5))),
-                          _td(Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: (sess == 'OPEN' ? AppColors.primary : const Color(0xFFF1B44C))
-                                  .withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              sess,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: sess == 'OPEN' ? AppColors.primary : const Color(0xFFD69324),
-                              ),
-                            ),
-                          )),
-                          _td(Text('${item['scheduled_time'] ?? ''}', style: const TextStyle(fontSize: 12.5))),
-                          _td(Text(
-                            bidsCount > 0 ? '$bidsCount bids (₹$pts)' : '0 bids',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: bidsCount > 0 ? FontWeight.w600 : FontWeight.w400,
-                              color: bidsCount > 0 ? AppColors.danger : AppColors.textMuted,
-                            ),
-                          )),
-                          _td(ElevatedButton(
-                            onPressed: isCloseBlocked ? null : () => _selectOverdueItem(item),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              minimumSize: const Size(0, 30),
-                            ),
-                            child: Text(
-                              isCloseBlocked ? 'Declare Open First' : 'Declare Now',
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                          )),
-                        ],
-                      );
-                    }),
+          SkGrid(cols: [
+            SkCol(3, SkField('Result Date', SkDate(value: _date, onChanged: (v) => setState(() => _date = v)))),
+            SkCol(
+              4,
+              SkField(
+                'Game Name',
+                SkSelect<int>(
+                  value: _selectedMarketId,
+                  hint: 'Select Game Name',
+                  items: [
+                    for (final m in _markets)
+                      (
+                        int.tryParse('${m['id']}') ?? 0,
+                        '${m['name']} (${_hhmm(m['open_time'])} - ${_hhmm(m['close_time'])})',
+                      ),
                   ],
+                  onChanged: (v) => setState(() => _selectedMarketId = v ?? 0),
                 ),
               ),
             ),
+            SkCol(
+              3,
+              SkField(
+                'Session',
+                SkSelect<String>(
+                  value: _selectedSession,
+                  items: const [('open', 'Open'), ('close', 'Close')],
+                  onChanged: (v) => setState(() => _selectedSession = v ?? 'open'),
+                ),
+              ),
+            ),
+            SkCol(2, SkButton('Go', block: true, onPressed: () => setState(() => _showDeclareInputs = true))),
+          ]),
+          if (_showDeclareInputs) ...[
+            const SizedBox(height: 20),
+            const Divider(height: 1, color: AppColors.borderLight),
+            const SizedBox(height: 20),
+            SkGrid(cols: [
+              SkCol(
+                3,
+                SkField(
+                  'Panna',
+                  SkInput(_pannaCtrl, hint: 'Enter 3 digits', number: true, maxLength: 3, onChanged: _onPannaChanged),
+                ),
+              ),
+              SkCol(2, SkField('Digit', SkInput(_digitCtrl, hint: 'Auto', readOnly: true))),
+              SkCol(
+                3,
+                SkButton('Show Winner', block: true, onPressed: _loading ? null : () => _submitDeclare(preview: true)),
+              ),
+              SkCol(
+                2,
+                SkButton(
+                  'Declare',
+                  block: true,
+                  color: AppColors.success,
+                  onPressed: _loading ? null : () => _submitDeclare(preview: false),
+                ),
+              ),
+            ]),
+            if (_previewWinners.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              SkCardTitle('Winner List (${_previewWinners.length})'),
+              const SizedBox(height: 12),
+              SkTable(
+                minWidth: 620,
+                headers: const ['#', 'User Name', 'Mobile', 'Type', 'Number', 'Bid Points', 'Winning Amount'],
+                rows: [
+                  for (final (i, w) in _previewWinners.indexed)
+                    [
+                      '${i + 1}',
+                      '${w['user_name']}',
+                      '${w['mobile']}',
+                      fmtMode(w['mode_key']),
+                      '${w['number_val']}',
+                      fmtNum(w['points']),
+                      Text(
+                        fmtNum(w['won_amount']),
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.success),
+                      ),
+                    ],
+                ],
+              ),
+            ],
+          ],
         ],
       ),
     );
   }
 
-  Widget _fieldBox(String label, Widget child) => Column(
+  Widget _buildHistoryCard() {
+    return SkCard(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-          const SizedBox(height: 6),
-          child,
+          SkGrid(cols: [
+            SkCol(
+              3,
+              SkField('Result Date', SkDate(value: _historyDate, onChanged: (v) => setState(() => _historyDate = v))),
+            ),
+            SkCol(2, SkButton('Filter', block: true, onPressed: _loadHistory)),
+          ]),
+          const SizedBox(height: 24),
+          const SkCardTitle('Today Result History'),
+          const SizedBox(height: 16),
+          SkTable(
+            minWidth: 680,
+            headers: const [
+              '#',
+              'Game Name',
+              'Result Date',
+              'Open Declare Time',
+              'Close Declare Time',
+              'Open Number',
+              'Close Number',
+              'Action',
+            ],
+            empty: 'No results declared for this date',
+            rows: [for (final (i, r) in _history.indexed) _historyRow(i, r)],
+          ),
         ],
-      );
+      ),
+    );
+  }
 
-  InputDecoration _dec({String? hint}) => InputDecoration(
-        isDense: true,
-        hintText: hint,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
-      );
+  List<Object> _historyRow(int i, Map<String, dynamic> row) {
+    final mid = int.tryParse('${row['market_id']}') ?? 0;
+    final date = '${row['result_date'] ?? ''}';
+    Widget delete(String session) => SkButton(
+          'Delete ${session == 'open' ? 'Open' : 'Close'}',
+          small: true,
+          color: AppColors.danger,
+          onPressed: () => _revert(mid, date, session),
+        );
+    return [
+      '${i + 1}',
+      '${row['market_name'] ?? ''}',
+      fmtDay(date),
+      fmtDateTime(row['open_declared_at']),
+      fmtDateTime(row['close_declared_at']),
+      row['open_panna'] == null ? '-' : '${row['open_digit'] ?? '*'}-${row['open_panna']}',
+      row['close_panna'] == null ? '-' : '${row['close_digit'] ?? '*'}-${row['close_panna']}',
+      Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        children: [
+          if (row['open_panna'] != null) delete('open'),
+          if (row['close_panna'] != null) delete('close'),
+        ],
+      ),
+    ];
+  }
 
-  Widget _th(String text) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      );
+  Widget _buildOverdueCard() {
+    return SkCard(
+      title: 'Pending / Overdue Results (${_overdue.length})',
+      trailing: SkButton(
+        _overdueLoading ? 'Refreshing...' : 'Refresh',
+        small: true,
+        outline: true,
+        onPressed: _overdueLoading ? null : _loadOverdue,
+      ),
+      child: SkTable(
+        minWidth: 680,
+        headers: const ['Game Name', 'Date', 'Session', 'Time', 'Pending Bids', 'Action'],
+        rows: [for (final item in _overdue) _overdueRow(item)],
+      ),
+    );
+  }
 
-  Widget _td(Widget child) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Align(alignment: Alignment.centerLeft, child: child),
-      );
+  List<Object> _overdueRow(Map<String, dynamic> item) {
+    final close = '${item['session'] ?? 'open'}'.toLowerCase() == 'close';
+    final blocked = close && item['open_declared'] != true;
+    final bids = int.tryParse('${item['pending_bids_count'] ?? 0}') ?? 0;
+    return [
+      '${item['market_name'] ?? ''}',
+      fmtDay(item['result_date']),
+      SkBadge(close ? 'Close' : 'Open', close ? AppColors.warning : AppColors.primary),
+      _hhmm(item['scheduled_time']),
+      Text(
+        bids > 0 ? '$bids bids (₹${fmtNum(item['pending_points'])})' : '0 bids',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: bids > 0 ? FontWeight.w600 : FontWeight.w400,
+          color: bids > 0 ? AppColors.danger : AppColors.textMuted,
+        ),
+      ),
+      SkButton(
+        blocked ? 'Declare Open First' : 'Declare Now',
+        small: true,
+        onPressed: blocked ? null : () => _selectOverdueItem(item),
+      ),
+    ];
+  }
+
+  static String _hhmm(Object? t) {
+    final s = '${t ?? ''}';
+    return RegExp(r'^\d\d:\d\d:\d\d$').hasMatch(s) ? s.substring(0, 5) : s;
+  }
 }

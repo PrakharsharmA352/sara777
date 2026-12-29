@@ -1,9 +1,21 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
+import '../widgets/skote_kit.dart';
+
+/// [id] selects the screen; [label] is what the sidebar shows.
+class SidebarSubItem {
+  final String id;
+  final String? _label;
+
+  const SidebarSubItem(this.id, [this._label]);
+
+  String get label => _label ?? id;
+}
 
 class SidebarItemData {
   final String title;
   final IconData icon;
-  final List<String> subItems;
+  final List<SidebarSubItem> subItems;
 
   const SidebarItemData({
     required this.title,
@@ -26,68 +38,68 @@ class KpiCardData {
 
 class StaticDashboardData {
   static const List<SidebarItemData> sidebarItems = [
-    SidebarItemData(title: 'Dashboard', icon: Icons.home_outlined),
-    SidebarItemData(title: 'User Management', icon: Icons.person_search_outlined),
-    SidebarItemData(title: 'Declare Result', icon: Icons.gps_fixed),
-    SidebarItemData(title: 'Winning Prediction', icon: Icons.gps_fixed),
+    SidebarItemData(title: 'Dashboard', icon: Bx.homeCircle),
+    SidebarItemData(title: 'User Management', icon: Bx.userDetail),
+    SidebarItemData(title: 'Declare Result', icon: Bx.bullseye),
+    SidebarItemData(title: 'Winning Prediction', icon: Bx.bullseye),
     SidebarItemData(
       title: 'Report Management',
-      icon: Icons.description_outlined,
+      icon: Bx.file,
       subItems: [
-        'User Bid History',
-        'Customer Sell Report',
-        'Winning Report',
-        'Withdraw Report',
-        'Add Fund Report',
-        'Auto Deposit History',
+        SidebarSubItem('User Bid History'),
+        SidebarSubItem('Customer Sell Report'),
+        SidebarSubItem('Winning Report'),
+        SidebarSubItem('Withdraw Report'),
+        SidebarSubItem('Add Fund Report'),
+        SidebarSubItem('Auto Deposit History'),
       ],
     ),
     SidebarItemData(
       title: 'Wallet Management',
-      icon: Icons.account_balance_wallet_outlined,
+      icon: Bx.wallet,
       subItems: [
-        'Fund Request',
-        'Withdraw Request',
-        'Bid Revert',
+        SidebarSubItem('Fund Request'),
+        SidebarSubItem('Withdraw Request'),
+        SidebarSubItem('Bid Revert'),
       ],
     ),
     SidebarItemData(
       title: 'Games Management',
-      icon: Icons.gps_fixed,
+      icon: Bx.bullseye,
       subItems: [
-        'Game Name',
-        'Game Rates',
-        'Game Numbers',
+        SidebarSubItem('Game Name'),
+        SidebarSubItem('Game Rates'),
+        SidebarSubItem('Game Numbers'),
       ],
     ),
     SidebarItemData(
       title: 'Settings',
-      icon: Icons.settings_outlined,
+      icon: Bx.cog,
       subItems: [
-        'Main Settings',
-        'Contact Settings',
-        'How To Play',
-        'Slider Images',
-        'Withdraw Days',
+        SidebarSubItem('Main Settings'),
+        SidebarSubItem('Contact Settings'),
+        SidebarSubItem('How To Play'),
+        SidebarSubItem('Slider Images'),
+        SidebarSubItem('Withdraw Days', 'Withdraw Day Option'),
       ],
     ),
     SidebarItemData(
       title: 'Notice Management',
-      icon: Icons.notifications_outlined,
+      icon: Bx.cog,
       subItems: [
-        'Send Notification',
-        'Notice List',
+        SidebarSubItem('Notice List', 'Notice Management'),
+        SidebarSubItem('Send Notification'),
       ],
     ),
     SidebarItemData(
       title: 'Galidesawar',
-      icon: Icons.description_outlined,
+      icon: Bx.file,
       subItems: [
-        'Galidesawar Game Name',
-        'Galidesawar Game Rates',
-        'Galidesawar Bid History',
-        'Galidesawar Declare Result',
-        'Galidesawar Winning Report',
+        SidebarSubItem('Galidesawar Game Name', 'Game Name'),
+        SidebarSubItem('Galidesawar Game Rates', 'Game Rates'),
+        SidebarSubItem('Galidesawar Bid History', 'Bid History'),
+        SidebarSubItem('Galidesawar Declare Result', 'Declare Result'),
+        SidebarSubItem('Galidesawar Winning Report', 'Winning Report'),
       ],
     ),
   ];
