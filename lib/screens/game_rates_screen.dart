@@ -14,6 +14,9 @@ class GameRatesScreen extends StatefulWidget {
 }
 
 class _GameRatesScreenState extends State<GameRatesScreen> {
+  /// The server still lists these, but the app no longer offers them.
+  static const _removedModes = {'red_jodi', 'two_digit_pana'};
+
   @override
   void initState() {
     super.initState();
@@ -78,7 +81,9 @@ class _GameRatesScreenState extends State<GameRatesScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(10, 14, 10, 24),
               child: Obx(() {
-                final rows = _rows(session.rates);
+                final rows = _rows(
+                  session.rates.where((r) => !_removedModes.contains(r['mode_key'])).toList(),
+                );
                 final starline = _rows(session.sideRates['starline'] ?? const []);
                 final gali = _rows(session.sideRates['gali'] ?? const []);
 

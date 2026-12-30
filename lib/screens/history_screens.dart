@@ -29,14 +29,24 @@ class _HistoryPageState extends State<_HistoryPage> {
   bool _loading = true;
   List<Map<String, dynamic>> _items = [];
 
+  late final Worker _balance;
+
   @override
   void initState() {
     super.initState();
     _load();
+    // A changed balance usually means a request was approved or a bid settled.
+    _balance = ever(Get.find<AppSession>().walletBalance, (_) => _load(quiet: true));
   }
 
-  Future<void> _load() async {
-    if (mounted) setState(() => _loading = true);
+  @override
+  void dispose() {
+    _balance.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool quiet = false}) async {
+    if (mounted && !quiet) setState(() => _loading = true);
     try {
       final data = await Get.find<AppSession>().api.get(widget.endpoint, query: widget.query);
       if (data is List) {

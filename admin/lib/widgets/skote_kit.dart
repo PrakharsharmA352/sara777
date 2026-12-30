@@ -536,7 +536,13 @@ class SkDate extends StatelessWidget {
           var initial = d ?? DateTime.now();
           if (initial.isAfter(last)) initial = last;
           if (initial.isBefore(first)) initial = first;
-          final picked = await showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last);
+          final picked = await showDatePicker(
+            context: context,
+            initialDate: initial,
+            firstDate: first,
+            lastDate: last,
+            builder: (context, child) => _LargerCalendar(child: child!),
+          );
           if (picked != null) onChanged(picked.toIso8601String().split('T').first);
         },
         child: _box(
@@ -552,10 +558,45 @@ class SkDate extends StatelessWidget {
                   style: const TextStyle(fontSize: 13, letterSpacing: 0.35, color: AppColors.textDark),
                 ),
               ),
-              const CustomPaint(size: Size(11, 11), painter: _CalendarPainter()),
+              const CustomPaint(size: Size(15, 15), painter: _CalendarPainter()),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The calendar a quarter bigger, or as big as the window allows.
+class _LargerCalendar extends StatelessWidget {
+  final Widget child;
+  const _LargerCalendar({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    // Flutter's own calendar sizes, by the shape of the window.
+    final calendar = size.width > size.height ? const Size(496, 346) : const Size(328, 512);
+    final fit = math.min((size.width - 16) / calendar.width, (size.height - 16) / calendar.height);
+    return Transform.scale(scale: fit.clamp(1.0, 1.25), child: child);
+  }
+}
+
+/// On phones, lays its child out as on a wider screen and shrinks it to fit; two fingers zoom in.
+class SkWideOnPhone extends StatelessWidget {
+  static const double _width = 760;
+  final Widget child;
+  const SkWideOnPhone({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isPhone(context)) return child;
+    final media = MediaQuery.of(context);
+    return FittedBox(
+      fit: BoxFit.fitWidth,
+      child: MediaQuery(
+        data: media.copyWith(size: Size(_width + 2 * kGap, media.size.height)),
+        child: SizedBox(width: _width, child: child),
       ),
     );
   }

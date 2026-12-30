@@ -223,26 +223,13 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       );
     }
 
-    final phone = isPhone(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SkPageTitle(title: 'User Details', parent: 'User Management', current: 'User Details', onParent: widget.onBack),
-        if (phone) ...[
-          _buildProfileCard(),
-          const SizedBox(height: kGap),
-          _buildPersonalCard(),
-        ] else
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(flex: 312, child: _buildProfileCard()),
-                const SizedBox(width: kGap),
-                Expanded(flex: 646, child: _buildPersonalCard()),
-              ],
-            ),
-          ),
+        _buildProfileCard(),
+        const SizedBox(height: kGap),
+        _buildPersonalCard(),
         const SizedBox(height: kGap),
         _buildPaymentCard(),
         const SizedBox(height: kGap),
@@ -264,110 +251,121 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     );
   }
 
+  double _sum(String key) => double.tryParse('${_summary[key] ?? 0}') ?? 0;
+
   bool _on(String key) => _user[key] == 1 || _user[key] == true;
 
   Widget _buildProfileCard() {
     final mobile = '${_user['mobile'] ?? ''}';
-    final phone = isPhone(context);
+    const small = TextStyle(fontSize: 13, height: 1.5);
+    Widget status(String label, Widget pill) => Padding(
+          padding: const EdgeInsets.only(bottom: 34),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [Text(label, style: small), pill]),
+        );
     return Container(
       decoration: skoteCardDecoration(),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            height: phone ? 233 : 253,
-            color: AppColors.softPrimary,
-            padding: const EdgeInsets.fromLTRB(16, 13, 13, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 3, right: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${_user['name'] ?? ''}',
-                          style: const TextStyle(
-                              color: AppColors.primary, fontSize: 16.25, height: 1.2, fontWeight: FontWeight.w500),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(mobile, style: const TextStyle(color: AppColors.primary, fontSize: 13, height: 1.5)),
-                        _contactIcons(mobile),
-                      ],
-                    ),
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+          Stack(clipBehavior: Clip.none, children: [
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(
+                height: 214,
+                color: AppColors.softPrimary,
+                padding: const EdgeInsets.fromLTRB(16, 13, 13, 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _statusRow('Active : ', _on('is_active'), () => _toggle('is_active')),
-                    const SizedBox(height: 34),
-                    _statusRow('Betting : ', _on('can_bet'), () => _toggle('can_bet')),
-                    const SizedBox(height: 34),
-                    Flex(
-                      direction: phone ? Axis.horizontal : Axis.vertical,
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: phone ? CrossAxisAlignment.center : CrossAxisAlignment.end,
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 3, right: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${_user['name'] ?? ''}',
+                              style: const TextStyle(
+                                  color: AppColors.primary, fontSize: 16.25, height: 1.2, fontWeight: FontWeight.w500),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(children: [
+                              Text(mobile, style: small.copyWith(color: AppColors.primary)),
+                              const SizedBox(width: 6),
+                              _contactIcons(mobile),
+                            ]),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        const Text('Delete Account ', style: TextStyle(fontSize: 13, height: 1.5)),
-                        _pill('Delete', AppColors.danger, _deleteUser),
+                        status('Active : ', _yesNo('is_active')),
+                        status('Betting : ', _yesNo('can_bet')),
+                        status('Delete Account ', _pill('Delete', AppColors.danger, _deleteUser)),
+                        status('Logout Status : ', _pill('Logout Now', AppColors.success, _logoutUser)),
                       ],
                     ),
-                    const SizedBox(height: 34),
-                    const Text('Logout Status :', style: TextStyle(fontSize: 13, height: 1.5)),
-                    _pill('Logout Now', AppColors.success, _logoutUser),
                   ],
                 ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(20, phone ? 94 : 24, 17, 21),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!phone) const Spacer(flex: 98),
-                Expanded(
-                  flex: 98,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Security Password',
-                          style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.textMuted)),
-                      _password(const TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w500)),
-                    ],
-                  ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Spacer(),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Security Password', style: small.copyWith(color: AppColors.textMuted)),
+                          _password(const TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w500)),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: SkButton('Change', onPressed: _openPasswordDialog),
+                      ),
+                    ),
+                  ],
                 ),
-                SkButton('Change', onPressed: _openPasswordDialog),
-                if (phone) const Spacer(flex: 50),
-              ],
+              ),
+            ]),
+            Positioned(
+              left: 22,
+              top: 188,
+              child: Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFC94D),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFFF6F6F6), width: 4),
+                ),
+                child: const Icon(Icons.person, size: 46, color: Colors.white),
+              ),
             ),
-          ),
+          ]),
           const Divider(height: 1, color: AppColors.borderLight),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 21, 20, 20),
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Available Balance',
-                    style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.textMuted)),
+                Text('Available Balance', style: small.copyWith(color: AppColors.textMuted)),
                 const SizedBox(height: 8),
                 Text(fmtNum(_user['wallet_balance']),
                     style: const TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w500)),
                 const SizedBox(height: 25),
-                if (phone) ...[
-                  _fundButton('Add Money', AppColors.success, 'credit'),
-                  const SizedBox(height: 16),
-                  _fundButton('Withdraw', AppColors.danger, 'debit'),
-                ] else
-                  Row(children: [
-                    Expanded(child: _fundButton('Add Money', AppColors.success, 'credit')),
-                    const SizedBox(width: kGap),
-                    Expanded(child: _fundButton('Withdraw', AppColors.danger, 'debit')),
-                  ]),
+                Row(children: [
+                  Expanded(child: _fundButton('Add Money', AppColors.success, 'credit')),
+                  const SizedBox(width: kGap),
+                  Expanded(child: _fundButton('Withdraw', AppColors.danger, 'debit')),
+                ]),
               ],
             ),
           ),
@@ -387,11 +385,6 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
         : Tooltip(message: 'Shows after this user logs in again', child: Text('••••••', style: style));
   }
 
-  /// Keeps the card's columns readable on a phone by letting them scroll sideways.
-  Widget _wide(double width, Widget child) => isPhone(context)
-      ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: width, child: child))
-      : child;
-
   Widget _contactIcons(String mobile) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -407,30 +400,23 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
         ],
       );
 
-  Widget _statusRow(String label, bool on, VoidCallback onTap) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 13, height: 1.5)),
-          _pill(on ? 'Yes' : 'No', on ? AppColors.success : AppColors.danger, onTap),
-        ],
-      );
+  Widget _yesNo(String field) => _on(field)
+      ? _pill('Yes', AppColors.success, () => _toggle(field))
+      : _pill('No', AppColors.danger, () => _toggle(field));
 
-  Widget _pill(String text, Color color, VoidCallback? onTap) {
-    final pill = InkWell(
-      onTap: onTap,
-      child: Container(
-        height: 18.5,
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(10)),
-        child: Center(
-          widthFactor: 1,
-          child: Text(text,
-              style: const TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w500, color: Colors.white)),
+  Widget _pill(String text, Color color, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 18.5,
+          padding: const EdgeInsets.symmetric(horizontal: 7),
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(10)),
+          child: Center(
+            widthFactor: 1,
+            child: Text(text,
+                style: const TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w500, color: Colors.white)),
+          ),
         ),
-      ),
-    );
-    return onTap != null ? pill : Tooltip(message: kUnavailable, child: Opacity(opacity: 0.65, child: pill));
-  }
+      );
 
   static const _line = BorderSide(color: AppColors.borderLight);
 
@@ -476,17 +462,27 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
       );
     }
 
-    Widget total(String label, String key, Color color) => Container(
-          height: 26.5,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text('$label : ${fmtNum(_summary[key])}',
-                style: const TextStyle(fontSize: 11.375, height: 1.3, color: Colors.white)),
+    // [split] says how much came from the player and how much from an admin.
+    Widget total(String label, double amount, Color color, [String? split]) => Column(children: [
+          Container(
+            height: 26.5,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('$label : ${fmtNum(amount)}',
+                  style: const TextStyle(fontSize: 11.375, height: 1.3, color: Colors.white)),
+            ),
           ),
-        );
+          if (split != null) ...[
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(split, style: const TextStyle(fontSize: 11.5, height: 1.5, color: AppColors.textMuted)),
+            ),
+          ],
+        ]);
 
     return Container(
       decoration: skoteCardDecoration(),
@@ -496,55 +492,45 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
         children: [
           const SkCardTitle('Personal Information'),
           const SizedBox(height: 24),
-          _wide(
-            560,
-            Table(
-              columnWidths: const {
-                0: FlexColumnWidth(142),
-                1: FlexColumnWidth(175),
-                2: FlexColumnWidth(108),
-                3: FlexColumnWidth(182),
-              },
-              children: [
-                row('Full Name', _value(_user['name']), 'Email', _value(_user['email'])),
-                row(
-                  'Mobile',
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 4,
-                    children: [_value(mobile), _contactIcons(mobile)],
-                  ),
-                  'Password',
-                  _password(const TextStyle(fontSize: 13, height: 1.5)),
+          Table(
+            columnWidths: const {
+              0: FlexColumnWidth(142),
+              1: FlexColumnWidth(175),
+              2: FlexColumnWidth(108),
+              3: FlexColumnWidth(182),
+            },
+            children: [
+              row('Full Name', _value(_user['name']), 'Email', _value(_user['email'])),
+              row(
+                'Mobile',
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  children: [_value(mobile), _contactIcons(mobile)],
                 ),
-                row('Creation Date', _value(fmtDateTime(_user['created_at'], separator: ' ')), 'Last Login',
-                    _value(fmtDateTime(_user['last_login_at'], separator: ' '))),
-              ],
-            ),
+                'Password',
+                _password(const TextStyle(fontSize: 13, height: 1.5)),
+              ),
+              row('Creation Date', _value(fmtDateTime(_user['created_at'], separator: ' ')), 'Last Login',
+                  _value(fmtDateTime(_user['last_login_at'], separator: ' '))),
+            ],
           ),
           const SizedBox(height: 16),
-          for (final pair in isPhone(context)
-              ? const [
-                  [0, 1],
-                  [2, 3]
-                ]
-              : const [
-                  [0, 1, 2, 3]
-                ]) ...[
-            if (pair.first > 0) const SizedBox(height: 8),
-            Row(children: [
-              for (final i in pair) ...[
-                if (i > pair.first) SizedBox(width: isPhone(context) ? 8 : kGap),
-                Expanded(
-                  child: total(
-                    const ['Total Deposit', 'Total Withdraw', 'Total Bid', 'Total Winning'][i],
-                    const ['total_deposit', 'total_withdraw', 'total_bid', 'total_winning'][i],
-                    const [AppColors.success, AppColors.danger, AppColors.info, AppColors.warning][i],
-                  ),
-                ),
-              ],
-            ]),
-          ],
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: total('Total Deposit', _sum('total_deposit') + _sum('admin_credit'), AppColors.success,
+                  'UPI : ${fmtNum(_sum('total_deposit'))}   |   Admin : ${fmtNum(_sum('admin_credit'))}'),
+            ),
+            const SizedBox(width: kGap),
+            Expanded(
+              child: total('Total Withdraw', _sum('total_withdraw') + _sum('admin_debit'), AppColors.danger,
+                  'User : ${fmtNum(_sum('total_withdraw'))}   |   Admin : ${fmtNum(_sum('admin_debit'))}'),
+            ),
+            const SizedBox(width: kGap),
+            Expanded(child: total('Total Bid', _sum('total_bid'), AppColors.info)),
+            const SizedBox(width: kGap),
+            Expanded(child: total('Total Winning', _sum('total_winning'), AppColors.warning)),
+          ]),
         ],
       ),
     );
@@ -555,29 +541,27 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     return SkCard(
       title: 'Payment Information',
       titleGap: 24,
-      child: _wide(
-          480,
-          _infoRows([
-            [
-              ('Bank Name', _value(b['bank_name'])),
-              ('Branch Address', _value('')),
-              ('Referral Code', _value(_user['referral_code']))
-            ],
-            [
-              ('A/c Holder Name', _value(b['holder_name'])),
-              ('A/c Number', _value(b['account_number'])),
-              ('IFSC Code', _value(b['ifsc_code'])),
-            ],
-            [
-              ('PhonePe No.', _value(b['phonepe_number'])),
-              ('Google Pay No.', _value(b['gpay_number'])),
-              ('Paytm No.', _value(b['paytm_number'])),
-            ],
-          ], const [
-            358,
-            338,
-            246
-          ])),
+      child: _infoRows([
+        [
+          ('Bank Name', _value(b['bank_name'])),
+          ('Branch Address', _value('')),
+          ('Referral Code', _value(_user['referral_code']))
+        ],
+        [
+          ('A/c Holder Name', _value(b['holder_name'])),
+          ('A/c Number', _value(b['account_number'])),
+          ('IFSC Code', _value(b['ifsc_code'])),
+        ],
+        [
+          ('PhonePe No.', _value(b['phonepe_number'])),
+          ('Google Pay No.', _value(b['gpay_number'])),
+          ('Paytm No.', _value(b['paytm_number'])),
+        ],
+      ], const [
+        358,
+        338,
+        246
+      ]),
     );
   }
 

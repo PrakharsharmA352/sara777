@@ -163,7 +163,7 @@ class _GameBidScreenState extends State<GameBidScreen> {
 
   String _apiSessionFor(_BidEntry b) {
     if (_kind == GameBidKind.sangam ||
-        const ['jodi', 'jodi_bulk', 'red_jodi', 'jodi_family'].contains(_modeKey)) {
+        const ['jodi', 'jodi_bulk', 'jodi_family'].contains(_modeKey)) {
       return 'full';
     }
     return b.type.toLowerCase().startsWith('close') ? 'close' : 'open';

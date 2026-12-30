@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import 'app/routes.dart';
@@ -7,8 +8,16 @@ import 'app/translations.dart';
 import 'controllers/app_session.dart';
 import 'controllers/language_controller.dart';
 
-void main() => runApp(const GameZoneApp());
+// void main() => runApp(const GameZoneApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
 
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+  ]);
+
+  runApp(const GameZoneApp());
+}
 class GameZoneApp extends StatelessWidget {
   const GameZoneApp({super.key});
 

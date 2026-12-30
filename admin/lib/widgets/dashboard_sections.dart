@@ -4,11 +4,14 @@ import '../theme/app_theme.dart';
 import 'skote_kit.dart';
 
 class SingleAnkFilterCard extends StatefulWidget {
+  /// The day chosen in Game Report.
+  final String date;
   final List<Map<String, dynamic>> markets;
   final void Function(int marketId, String session) onApply;
 
   const SingleAnkFilterCard({
     super.key,
+    required this.date,
     required this.markets,
     required this.onApply,
   });
@@ -26,7 +29,7 @@ class _SingleAnkFilterCardState extends State<SingleAnkFilterCard> {
     return SkCard.filter(
       titleGap: 24,
       bottom: 36,
-      title: 'Total Bids On Single Ank Of Date ${fmtDay(isoToday())}',
+      title: 'Total Bids On Single Ank Of Date ${fmtDay(widget.date)}',
       child: SkGrid(cols: [
         SkCol(
           5,
@@ -149,7 +152,7 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
             bottom: 36,
             child: SkTable(
               headers: const ['#', 'User Name', 'Mobile', 'Amount', 'Date', 'Status'],
-              empty: 'No deposits yet',
+              empty: 'No deposits on this date',
               rows: [
                 for (final (i, r) in recentDeposits.indexed)
                   [
@@ -188,7 +191,7 @@ class FinancialSummaryAndHistoryCard extends StatelessWidget {
         _row('Total Deposit ( UPI )', summary['total_deposit_upi'],
             onView: () => onNavigate('Auto Deposit History', date: _day, mode: 'auto')),
         _row('Add Funds ( Manually )', summary['add_funds_manual'],
-            onView: () => onNavigate('Fund Request', date: _day, mode: 'manual')),
+            onView: () => onNavigate('Add Fund Report', date: _day, mode: 'manual')),
       ]);
 
   Widget _row(String label, Object? value, {VoidCallback? onView, bool highlight = false}) {

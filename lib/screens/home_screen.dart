@@ -15,7 +15,7 @@ import 'widgets.dart';
 class HomeScreen extends GetView<HomeController> {
   const HomeScreen({super.key});
 
-  static const _tabs = <(IconData, String)>[
+  static const _tabs = <(FaIconData, String)>[
     (FontAwesomeIcons.gavel, 'my_bids'),
     (FontAwesomeIcons.moneyCheck, 'passbook'),
     (FontAwesomeIcons.house, 'home'),
@@ -76,7 +76,7 @@ class HomeScreen extends GetView<HomeController> {
             appBar: (index == 0 || index == 1 || index == 4)
                 ? null
                 : PreferredSize(
-                    preferredSize: Size.fromHeight(topInset + 48),
+                    preferredSize: Size.fromHeight(topInset + 20),
                     child: Column(children: [
                       Container(height: topInset, color: AppColors.primary),
                       _HomeHeader(
@@ -141,14 +141,14 @@ class _MyBidsTab extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 16, 14, 20),
             children: [
               FeatureCard(
-                icon: FontAwesomeIcons.gavel,
+                icon: Icons.gavel,
                 title: 'bid_history'.tr,
                 subtitle: 'bid_history_sub'.tr,
                 onTap: () => Get.toNamed(Routes.bidHistory),
               ),
               const SizedBox(height: 12),
               FeatureCard(
-                icon: FontAwesomeIcons.gavel,
+                icon: Icons.gavel,
                 title: 'winning_history'.tr,
                 subtitle: 'winning_history_sub'.tr,
                 onTap: () => Get.toNamed(Routes.winningHistory),
@@ -324,7 +324,7 @@ class _HomeHeader extends StatelessWidget {
 
 /// White bar with 4 icon tabs and a raised orange Home circle in the middle.
 class _BottomBar extends StatelessWidget {
-  final List<(IconData, String)> tabs;
+  final List<(FaIconData, String)> tabs;
   final int selected;
   final ValueChanged<int> onTap;
   const _BottomBar({required this.tabs, required this.selected, required this.onTap});

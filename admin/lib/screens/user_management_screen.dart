@@ -9,11 +9,15 @@ import '../widgets/skote_kit.dart';
 
 class UserManagementScreen extends StatefulWidget {
   final String initialFilter;
+
+  /// The day of the filters that need one; today when null.
+  final String? date;
   final void Function(int userId)? onOpenUser;
 
   const UserManagementScreen({
     super.key,
     this.initialFilter = 'all',
+    this.date,
     this.onOpenUser,
   });
 
@@ -63,6 +67,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       final data = await AdminApi.instance.get('/admin/users', query: {
         'q': _searchController.text.trim(),
         'filter': _filter,
+        if (widget.date != null) 'date': widget.date!,
         'page': '$_page',
         'limit': '25',
       });

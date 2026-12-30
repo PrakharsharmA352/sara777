@@ -135,26 +135,26 @@ class _HomeActionsRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _HomePillButton(
-                  icon: Icons.star_border_rounded,
-                  label: 'starline'.tr,
-                  onTap: () => Get.toNamed(Routes.sideGames, arguments: 'starline'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _HomePillButton(
-                  icon: Icons.casino_outlined,
-                  label: 'galidesawar'.tr,
-                  onTap: () => Get.toNamed(Routes.sideGames, arguments: 'gali'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+          // Row(
+          //   children: [
+          //     Expanded(
+          //       child: _HomePillButton(
+          //         icon: Icons.star_border_rounded,
+          //         label: 'starline'.tr,
+          //         onTap: () => Get.toNamed(Routes.sideGames, arguments: 'starline'),
+          //       ),
+          //     ),
+          //     const SizedBox(width: 12),
+          //     Expanded(
+          //       child: _HomePillButton(
+          //         icon: Icons.casino_outlined,
+          //         label: 'galidesawar'.tr,
+          //         onTap: () => Get.toNamed(Routes.sideGames, arguments: 'gali'),
+          //       ),
+          //     ),
+          //   ],
+          // ),
+          // const SizedBox(height: 10),
           Obx(() {
             final phone = session.whatsappHome;
             return GestureDetector(

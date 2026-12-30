@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../data/static_dashboard_data.dart';
 import '../services/admin_api.dart';
@@ -28,6 +29,9 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   String _activeMenu = 'Dashboard';
   String _userFilter = 'all';
+
+  /// The day a dashboard box was opened for.
+  String? _userDate;
   int? _selectedUserId;
   int _refreshTick = 0;
   String? _moduleDate;
@@ -37,6 +41,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   /// Below the desktop width the menu slides over the page instead of sitting beside it.
   bool _menuOpen = false;
+
+  /// When Back was pressed on the dashboard; a second press soon after leaves.
+  DateTime? _leaveAsked;
 
   bool _loading = true;
   Map<String, dynamic> _kpis = const {};
@@ -96,10 +103,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _moduleDate = null;
       _moduleStatus = null;
       _moduleMode = null;
-      if (title == 'User Management') _userFilter = 'all';
+      _userFilter = 'all';
+      _userDate = null;
     });
     if (title == 'Dashboard') _loadDashboard();
   }
+
+  /// The browser's or phone's Back: closes what is open, then goes to the dashboard, and leaves only from there.
+  void _goBack() {
+    if (_menuOpen) {
+      setState(() => _menuOpen = false);
+    } else if (_selectedUserId != null && _activeMenu == 'User Management') {
+      setState(() => _selectedUserId = null);
+    } else {
+      _selectMenu('Dashboard');
+    }
+  }
+
+  bool get _atHome => _activeMenu == 'Dashboard' && _selectedUserId == null && !_menuOpen;
 
   Future<void> _refresh() async {
     if (_selectedUserId == null && _activeMenu == 'Dashboard') {
@@ -110,7 +131,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (!_atHome) return _goBack();
+          final now = DateTime.now();
+          if (_leaveAsked != null && now.difference(_leaveAsked!) < const Duration(seconds: 3)) {
+            SystemNavigator.pop();
+            return;
+          }
+          _leaveAsked = now;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Press back again to leave'), duration: Duration(seconds: 3)),
+          );
+        },
+        child: _buildShell(context),
+      );
+
+  Widget _buildShell(BuildContext context) {
     final isDesktop = MediaQuery.sizeOf(context).width >= 992;
     final sidebar = SidebarMenu(
       activeTitle: _activeMenu,
@@ -175,7 +214,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverPadding(
-              padding: const EdgeInsets.all(kGap),
+              padding: const EdgeInsets.all(kGap).copyWith(
+                // The dashboard's title sits close under the header on phones.
+                top: _activeMenu == 'Dashboard' && _selectedUserId == null && isPhone(context) ? 12 : kGap,
+              ),
               sliver: SliverToBoxAdapter(child: _buildActiveScreen()),
             ),
             SliverFillRemaining(
@@ -203,6 +245,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     setState(() {
       _activeMenu = 'User Management';
       _userFilter = filter;
+      _userDate = _dateFilter;
       _selectedUserId = null;
     });
   }
@@ -216,10 +259,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildActiveScreen() {
     if (_selectedUserId != null && _selectedUserId! > 0) {
-      return UserDetailScreen(
-        key: ValueKey('user_${_selectedUserId!}_$_refreshTick'),
-        userId: _selectedUserId!,
-        onBack: () => setState(() => _selectedUserId = null),
+      return SkWideOnPhone(
+        child: UserDetailScreen(
+          key: ValueKey('user_${_selectedUserId!}_$_refreshTick'),
+          userId: _selectedUserId!,
+          onBack: () => setState(() => _selectedUserId = null),
+        ),
       );
     }
 
@@ -231,8 +276,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return ChangePasswordScreen(key: ValueKey('cp_$_refreshTick'));
       case 'User Management':
         return UserManagementScreen(
-          key: ValueKey('users_${_userFilter}_$_refreshTick'),
+          key: ValueKey('users_${_userFilter}_${_userDate}_$_refreshTick'),
           initialFilter: _userFilter,
+          date: _userDate,
           onOpenUser: _openUserDetail,
         );
       case 'Declare Result':
@@ -270,19 +316,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildDashboardContent() {
+    final today = _dateFilter == isoToday();
+    final day = today ? 'Today' : fmtDay(_dateFilter);
     String kpi(String key) => '${_kpis[key] ?? 0}';
     final kpis = [
       ('Users', 'users', Bx.user, 'all'),
-      ('Today Registration', 'today_registration', Bx.tag, 'today_reg'),
-      ('Today New Users Deposit', 'today_new_users_deposit', Bx.userCheck, 'today_new_deposit'),
-      ('Players ( Today )', 'players_today', Bx.tag, 'players_today'),
-      ('Login ( Today )', 'login_today', Bx.tag, 'login_today'),
+      (today ? 'Today Registration' : 'Registration ( $day )', 'today_registration', Bx.tag, 'today_reg'),
+      (
+        today ? 'Today New Users Deposit' : 'New Users Deposit ( $day )',
+        'today_new_users_deposit',
+        Bx.userCheck,
+        'today_new_deposit'
+      ),
+      ('Players ( $day )', 'players_today', Bx.tag, 'players_today'),
+      ('Login ( $day )', 'login_today', Bx.tag, 'login_today'),
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 20),
+        if (!isPhone(context)) const SizedBox(height: 20),
         SkPageTitle(
           title: 'Dashboard',
           parent: 'Dashboards',
@@ -314,6 +367,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         const SizedBox(height: kGap),
         SingleAnkFilterCard(
+          date: _dateFilter,
           markets: _markets,
           onApply: (marketId, session) {
             _marketFilter = marketId;

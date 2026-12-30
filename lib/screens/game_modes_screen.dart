@@ -31,8 +31,6 @@ class GameModesScreen extends StatelessWidget {
     _GameMode('dp_motor', 'assets/images/games/dpmotor.jpg', GameBidKind.standard),
     _GameMode('sp_dp_tp', 'assets/images/games/spdptpp.png', GameBidKind.spdptp),
     _GameMode('triple_paana', 'assets/images/games/triplepana.jpg', GameBidKind.standard),
-    _GameMode('red_jodi', 'assets/images/games/redjodi.png', GameBidKind.standard),
-    _GameMode('two_digit_pana', 'assets/images/games/twodigitpana.png', GameBidKind.standard),
     _GameMode('half_sangam', 'assets/images/games/halfsangam.png', GameBidKind.sangam),
     _GameMode('full_sangam', 'assets/images/games/fullsangam.jpg', GameBidKind.sangam),
     _GameMode('family_pana', 'assets/images/games/familypana.png', GameBidKind.standard),
@@ -142,7 +140,6 @@ class _ModeCard extends StatelessWidget {
   static const _openRequiredModes = {
     'jodi',
     'jodi_bulk',
-    'red_jodi',
     'jodi_family',
     'half_sangam',
     'full_sangam',

@@ -53,7 +53,8 @@ class _SidebarMenuState extends State<SidebarMenu> {
         width: 250,
         child: Column(
           children: [
-            const SizedBox(height: 69),
+            // On phones the menu slides in under the 70px header, so its first item starts below it.
+            SizedBox(height: MediaQuery.sizeOf(context).width >= 992 ? 12 : 69),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 24),

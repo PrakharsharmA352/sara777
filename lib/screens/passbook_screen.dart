@@ -18,16 +18,27 @@ class PassBookBody extends StatefulWidget {
 class _PassBookBodyState extends State<PassBookBody> {
   bool _loading = true;
   List<Map<String, dynamic>> _txns = [];
+  late final Worker _balance;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // Money approved in the admin panel, a bid or a win: the list has a new entry.
+    _balance = ever(Get.find<AppSession>().walletBalance, (_) {
+      if (!_loading) _load(quiet: true);
+    });
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _balance.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool quiet = false}) async {
     final session = Get.find<AppSession>();
-    if (mounted) setState(() => _loading = true);
+    if (mounted && !quiet) setState(() => _loading = true);
     try {
       final data = await session.api.get('/wallet/passbook');
       if (data is Map) {

@@ -15,6 +15,7 @@ use App\Core\SattaSyncService;
 use App\Core\Schema;
 use App\Core\Settings;
 use App\Core\SideGames;
+use PDO;
 use Throwable;
 
 final class AdminController
@@ -22,24 +23,34 @@ final class AdminController
     public function dashboard(Request $req): never
     {
         $pdo = Database::pdo();
-        $date = $req->query('date', date('Y-m-d'));
+        $date = self::day($req->query('date'));
         $marketId = $req->queryInt('market_id', 0);
         $session = strtolower($req->query('session', 'open'));
 
         $live = Schema::has('users.deleted_at') ? 'deleted_at IS NULL' : '1 = 1';
+        $count = static function (string $sql) use ($pdo, $date): int {
+            $st = $pdo->prepare($sql);
+            $st->execute([$date]);
+            return (int) $st->fetchColumn();
+        };
         $kpis = [
-            'users' => (int) $pdo->query("SELECT COUNT(*) FROM users WHERE $live")->fetchColumn(),
-            'approved_users' => (int) $pdo->query("SELECT COUNT(*) FROM users WHERE is_active = 1 AND $live")->fetchColumn(),
-            'unapproved_users' => (int) $pdo->query("SELECT COUNT(*) FROM users WHERE is_active = 0 AND $live")->fetchColumn(),
-            'today_registration' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE DATE(created_at) = CURDATE()')->fetchColumn(),
-            'today_new_users_deposit' => (int) $pdo->query(
+            // The day's figures; totals count the users registered until then.
+            'users' => $count("SELECT COUNT(*) FROM users WHERE $live AND created_at < ? + INTERVAL 1 DAY"),
+            'approved_users' => $count(
+                "SELECT COUNT(*) FROM users WHERE is_active = 1 AND $live AND created_at < ? + INTERVAL 1 DAY"
+            ),
+            'unapproved_users' => $count(
+                "SELECT COUNT(*) FROM users WHERE is_active = 0 AND $live AND created_at < ? + INTERVAL 1 DAY"
+            ),
+            'today_registration' => $count("SELECT COUNT(*) FROM users WHERE $live AND DATE(created_at) = ?"),
+            'today_new_users_deposit' => $count(
                 'SELECT COUNT(DISTINCT w.user_id) FROM wallet_requests w
-                 INNER JOIN users u ON u.id = w.user_id
-                 WHERE w.type = "deposit" AND w.status = "approved"
-                   AND DATE(w.created_at) = CURDATE() AND DATE(u.created_at) = CURDATE()'
-            )->fetchColumn(),
-            'players_today' => (int) $pdo->query('SELECT COUNT(DISTINCT user_id) FROM bids WHERE bid_date = CURDATE()')->fetchColumn(),
-            'login_today' => (int) $pdo->query('SELECT COUNT(*) FROM users WHERE DATE(last_login_at) = CURDATE()')->fetchColumn(),
+                 INNER JOIN users u ON u.id = w.user_id AND DATE(u.created_at) = DATE(w.created_at)
+                 WHERE w.type = "deposit" AND w.status = "approved" AND DATE(w.created_at) = ?'
+            ),
+            'players_today' => $count('SELECT COUNT(DISTINCT user_id) FROM bids WHERE bid_date = ?'),
+            // Only the latest login is stored, so an older day counts the users who have not come back since.
+            'login_today' => $count("SELECT COUNT(*) FROM users WHERE $live AND DATE(last_login_at) = ?"),
         ];
 
         // Single Ank (0-9) breakdown (points + count)
@@ -87,20 +98,26 @@ final class AdminController
         $wSt = $pdo->prepare(
             'SELECT
                COALESCE(SUM(CASE WHEN type = "withdraw" AND status = "pending" THEN amount ELSE 0 END), 0) AS withdraw_pending,
-               COALESCE(SUM(CASE WHEN type = "deposit" AND status = "approved" AND method = "upi_auto" THEN amount ELSE 0 END), 0) AS upi_deposit,
-               COALESCE(SUM(CASE WHEN type = "deposit" AND status = "approved" AND method != "upi_auto" THEN amount ELSE 0 END), 0) AS manual_deposit
+               COALESCE(SUM(CASE WHEN type = "deposit" AND status = "approved" THEN amount ELSE 0 END), 0) AS upi_deposit
              FROM wallet_requests WHERE DATE(created_at) = ?'
         );
         $wSt->execute([$date]);
         $wRow = $wSt->fetch();
+        // Players pay by UPI in the app; what an admin adds is a ledger entry of its own.
+        $manual = $pdo->prepare(
+            'SELECT COALESCE(SUM(amount), 0) FROM wallet_transactions
+             WHERE source = "admin" AND direction = "credit" AND DATE(created_at) = ?'
+        );
+        $manual->execute([$date]);
 
-        $recentDeposits = $pdo->query(
+        $recent = $pdo->prepare(
             'SELECT w.id, w.user_id, u.name AS user_name, u.mobile, w.amount, w.status, w.created_at
              FROM wallet_requests w
              INNER JOIN users u ON u.id = w.user_id
-             WHERE w.type = "deposit"
-             ORDER BY w.id DESC LIMIT 20'
-        )->fetchAll();
+             WHERE w.type = "deposit" AND DATE(w.created_at) = ?
+             ORDER BY w.id DESC LIMIT 50'
+        );
+        $recent->execute([$date]);
 
         $markets = $pdo->query('SELECT * FROM markets ORDER BY open_time ASC, sort_order ASC, id ASC')->fetchAll();
         $markets = array_values(array_filter(
@@ -119,9 +136,9 @@ final class AdminController
                 'total_profit_amount' => round($totalBid - $totalWin, 2),
                 'withdraw_request_pending' => (float) ($wRow['withdraw_pending'] ?? 0),
                 'total_deposit_upi' => (float) ($wRow['upi_deposit'] ?? 0),
-                'add_funds_manual' => (float) ($wRow['manual_deposit'] ?? 0),
+                'add_funds_manual' => (float) $manual->fetchColumn(),
             ],
-            'recent_deposits' => $recentDeposits,
+            'recent_deposits' => $recent->fetchAll(),
             'overdue_results_count' => count($this->fetchOverdueResults($pdo)),
         ]);
     }
@@ -270,6 +287,7 @@ final class AdminController
     {
         $q = $req->query('q');
         $filter = strtolower($req->query('filter', 'all'));
+        $day = self::day($req->query('date'));
         $page = max(1, $req->queryInt('page', 1));
         $limit = min(100, max(10, $req->queryInt('limit', 25)));
         $offset = ($page - 1) * $limit;
@@ -290,19 +308,24 @@ final class AdminController
                 $conds[] = 'u.is_active = 0';
                 break;
             case 'today_reg':
-                $conds[] = 'DATE(u.created_at) = CURDATE()';
+                $conds[] = 'DATE(u.created_at) = ?';
+                $args[] = $day;
                 break;
             case 'today_new_deposit':
-                $conds[] = 'DATE(u.created_at) = CURDATE() AND EXISTS (
+                $conds[] = 'DATE(u.created_at) = ? AND EXISTS (
                     SELECT 1 FROM wallet_requests w
-                    WHERE w.user_id = u.id AND w.type = "deposit" AND w.status = "approved" AND DATE(w.created_at) = CURDATE()
+                    WHERE w.user_id = u.id AND w.type = "deposit" AND w.status = "approved"
+                      AND DATE(w.created_at) = DATE(u.created_at)
                 )';
+                $args[] = $day;
                 break;
             case 'players_today':
-                $conds[] = 'EXISTS (SELECT 1 FROM bids b WHERE b.user_id = u.id AND b.bid_date = CURDATE())';
+                $conds[] = 'EXISTS (SELECT 1 FROM bids b WHERE b.user_id = u.id AND b.bid_date = ?)';
+                $args[] = $day;
                 break;
             case 'login_today':
-                $conds[] = 'DATE(u.last_login_at) = CURDATE()';
+                $conds[] = 'DATE(u.last_login_at) = ?';
+                $args[] = $day;
                 break;
         }
 
@@ -374,6 +397,15 @@ final class AdminController
         $sumBid->execute([$userId]);
         $bdSum = $sumBid->fetch();
 
+        $sumAdmin = $pdo->prepare(
+            'SELECT
+               COALESCE(SUM(CASE WHEN direction = "credit" THEN amount ELSE 0 END), 0) AS credit,
+               COALESCE(SUM(CASE WHEN direction = "debit" THEN amount ELSE 0 END), 0) AS debit
+             FROM wallet_transactions WHERE user_id = ? AND source = "admin"'
+        );
+        $sumAdmin->execute([$userId]);
+        $adSum = $sumAdmin->fetch();
+
         $acSt = $pdo->prepare(
             'SELECT id, amount, remark, created_at FROM wallet_transactions
              WHERE user_id = ? AND source = "admin" AND direction = "credit"
@@ -430,6 +462,9 @@ final class AdminController
                 'total_withdraw' => (float) ($wrSum['total_withdraw'] ?? 0),
                 'total_bid' => (float) ($bdSum['total_bid'] ?? 0),
                 'total_winning' => (float) ($bdSum['total_winning'] ?? 0),
+                // Kept apart from what the player paid in or took out.
+                'admin_credit' => (float) $adSum['credit'],
+                'admin_debit' => (float) $adSum['debit'],
             ],
             'admin_credits' => $acSt->fetchAll(),
             'admin_debits' => $adSt->fetchAll(),
@@ -516,7 +551,14 @@ final class AdminController
 
         try {
             $after = Database::transaction(
-                fn($tx) => LedgerService::apply($tx, $userId, $direction, 'admin', $amount, $remark)
+                static function ($tx) use ($userId, $direction, $amount, $remark): float {
+                    $after = LedgerService::apply($tx, $userId, $direction, 'admin', $amount, $remark);
+                    if ($direction === 'credit') {
+                        $rupees = '₹' . rtrim(rtrim(number_format($amount, 2, '.', ''), '0'), '.');
+                        self::notifyUser($tx, $userId, 'Money added', "$rupees was added to your wallet.");
+                    }
+                    return $after;
+                }
             );
             Response::ok(['user_id' => $userId, 'wallet_balance' => $after], 'Balance adjusted');
         } catch (Throwable $e) {
@@ -741,6 +783,20 @@ final class AdminController
         $status = $req->query('status');
         $date = $req->query('date');
         $mode = strtolower($req->query('mode'));
+        $day = preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) ? $date : '';
+        if ($type === 'deposit' && $mode === 'manual') {
+            // Added by an admin, so there is no request behind them.
+            $st = Database::pdo()->prepare(
+                'SELECT t.id, t.user_id, t.amount, t.remark, t.created_at, "approved" AS status,
+                        u.name AS user_name, u.mobile
+                 FROM wallet_transactions t
+                 INNER JOIN users u ON u.id = t.user_id
+                 WHERE t.source = "admin" AND t.direction = "credit"' . ($day !== '' ? ' AND DATE(t.created_at) = ?' : '') . '
+                 ORDER BY t.id DESC LIMIT 200'
+            );
+            $st->execute($day !== '' ? [$day] : []);
+            Response::ok($st->fetchAll());
+        }
         $sql = 'SELECT w.*, u.name AS user_name, u.mobile
                 FROM wallet_requests w
                 INNER JOIN users u ON u.id = w.user_id
@@ -755,14 +811,9 @@ final class AdminController
             $sql .= ' AND w.status = ?';
             $args[] = $status;
         }
-        if ($date !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        if ($day !== '') {
             $sql .= ' AND DATE(w.created_at) = ?';
-            $args[] = $date;
-        }
-        if ($mode === 'auto') {
-            $sql .= ' AND w.method = "upi_auto"';
-        } elseif ($mode === 'manual') {
-            $sql .= ' AND w.method != "upi_auto"';
+            $args[] = $day;
         }
         $sql .= ' ORDER BY w.id DESC LIMIT 200';
 
@@ -903,6 +954,10 @@ final class AdminController
 
                 $tx->prepare('UPDATE wallet_requests SET status = ?, admin_note = ?, processed_at = NOW() WHERE id = ?')
                     ->execute([$newStatus, $note !== '' ? $note : null, $reqId]);
+                $what = $wr['type'] === 'deposit' ? 'Deposit' : 'Withdrawal';
+                $rupees = '₹' . rtrim(rtrim(number_format($amt, 2, '.', ''), '0'), '.');
+                $refund = $wr['type'] === 'withdraw' && $action === 'reject' ? ' The amount is back in your wallet.' : '';
+                self::notifyUser($tx, $uid, "$what $newStatus", "Your $what of $rupees is $newStatus.$refund");
             });
 
             Response::ok(['id' => $reqId, 'status' => $newStatus], "Request $newStatus");
@@ -1013,6 +1068,18 @@ final class AdminController
             Response::error('Notification not found', 404);
         }
         Response::ok(null, 'Notification deleted');
+    }
+
+    /** Shows on the Notifications page of that player's app. */
+    private static function notifyUser(PDO $tx, int $userId, string $title, string $body): void
+    {
+        $tx->prepare('INSERT INTO notifications (user_id, title, body) VALUES (?, ?, ?)')->execute([$userId, $title, $body]);
+    }
+
+    /** The given YYYY-MM-DD day, or today. */
+    private static function day(string $value): string
+    {
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value) ? $value : date('Y-m-d');
     }
 
     private static function category(string $value): string

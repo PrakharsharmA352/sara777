@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -33,6 +35,57 @@ class AppSession extends GetxController {
   static const _kToken = 'sara777_token';
   static const _kUser = 'sara777_user';
   static const _kLang = 'sara777_lang_idx';
+
+  Timer? _walletTimer;
+  late final AppLifecycleListener _lifecycle;
+
+  /// Often enough for money approved in the admin panel to show without leaving the page.
+  static const _walletEvery = Duration(seconds: 10);
+
+  @override
+  void onInit() {
+    super.onInit();
+    _lifecycle = AppLifecycleListener(
+      onShow: () {
+        _watchWallet();
+        _checkWallet();
+      },
+      onHide: () => _walletTimer?.cancel(),
+    );
+    _watchWallet();
+  }
+
+  @override
+  void onClose() {
+    _walletTimer?.cancel();
+    _lifecycle.dispose();
+    super.onClose();
+  }
+
+  void _watchWallet() {
+    _walletTimer?.cancel();
+    _walletTimer = Timer.periodic(_walletEvery, (_) => _checkWallet());
+  }
+
+  Future<void> _checkWallet() async {
+    if (!isLoggedIn.value) return;
+    final before = walletBalance.value;
+    await refreshProfile();
+    if (!isLoggedIn.value) {
+      // Logged out or blocked from the admin panel.
+      Get.offAllNamed(Routes.login);
+      return;
+    }
+    final added = walletBalance.value - before;
+    if (added >= 0.01) {
+      Get.snackbar(
+        'payment'.tr,
+        '₹${added.toStringAsFixed(added == added.roundToDouble() ? 0 : 2)} added to your wallet.',
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 3),
+      );
+    }
+  }
 
   Future<bool> bootstrap() async {
     final prefs = await SharedPreferences.getInstance();
