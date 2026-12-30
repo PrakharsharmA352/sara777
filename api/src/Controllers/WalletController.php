@@ -84,7 +84,7 @@ final class WalletController
         }
         $amount = round((float) $rawAmt, 2);
         $method = $req->str('method', 'upi_auto');
-        $txnRef = $req->str('txn_ref') ?: null;
+        $txnRef = preg_replace('/\s+/', '', $req->str('txn_ref')) ?: null;
 
         $minDeposit = $this->settingInt('min_deposit', 100);
         if (!is_finite($amount) || $amount < $minDeposit) {
@@ -96,15 +96,16 @@ final class WalletController
         }
 
         // The balance is added at once, without checking that the payment arrived.
-        // AUTO_APPROVE_DEPOSITS=false in .env makes deposits wait for an admin again.
-        $auto = Env::bool('AUTO_APPROVE_DEPOSITS', true);
-        if ($auto && ($txnRef === null || !preg_match('/^[A-Za-z0-9]{6,40}$/D', $txnRef))) {
+        // AUTO_APPROVE_DEPOSITS=false in .env makes deposits wait for an admin again,
+        // and so does a payment the player has no UTR for.
+        $auto = $txnRef !== null && Env::bool('AUTO_APPROVE_DEPOSITS', true);
+        if ($auto && !preg_match('/^[A-Za-z0-9]{6,40}$/D', $txnRef)) {
             Response::error('Enter a valid UTR / Transaction ID', 422);
         }
 
         $pdo = Database::pdo();
         // One request at a time per UTR, so sending it twice together cannot credit it twice.
-        $lock = 'deposit_' . md5(strtolower((string) $txnRef));
+        $lock = 'deposit_' . md5($txnRef !== null ? strtolower($txnRef) : 'user' . (int) $user['id']);
         $lockSt = $pdo->prepare('SELECT GET_LOCK(?, 5)');
         $lockSt->execute([$lock]);
         if ((int) $lockSt->fetchColumn() !== 1) {
@@ -118,15 +119,43 @@ final class WalletController
             if ($dup->fetch()) {
                 Response::error('A deposit request with this UTR / Transaction ID already exists', 409);
             }
+        } else {
+            $open = $pdo->prepare(
+                'SELECT COUNT(*) FROM wallet_requests
+                 WHERE user_id = ? AND type = "deposit" AND status = "pending" AND txn_ref IS NULL'
+            );
+            $open->execute([(int) $user['id']]);
+            if ((int) $open->fetchColumn() >= 3) {
+                Response::error('Your earlier deposit requests are still waiting for approval', 409);
+            }
         }
 
         $result = Database::transaction(static function (PDO $tx) use ($user, $method, $amount, $txnRef, $auto): array {
             $status = $auto ? 'approved' : 'pending';
-            $tx->prepare(
-                'INSERT INTO wallet_requests (user_id, type, method, amount, status, txn_ref, processed_at)
-                 VALUES (?, "deposit", ?, ?, ?, ?, ?)'
-            )->execute([(int) $user['id'], $method, $amount, $status, $txnRef, $auto ? date('Y-m-d H:i:s') : null]);
-            $id = (int) $tx->lastInsertId();
+            $done = $auto ? date('Y-m-d H:i:s') : null;
+            // The UTR of a payment sent without one earlier completes that request,
+            // or an admin could approve the same payment a second time.
+            $id = 0;
+            if ($txnRef !== null) {
+                $open = $tx->prepare(
+                    'SELECT id FROM wallet_requests
+                     WHERE user_id = ? AND type = "deposit" AND status = "pending" AND txn_ref IS NULL
+                       AND amount = ? AND created_at >= NOW() - INTERVAL 1 DAY
+                     ORDER BY id LIMIT 1 FOR UPDATE'
+                );
+                $open->execute([(int) $user['id'], $amount]);
+                $id = (int) $open->fetchColumn();
+            }
+            if ($id > 0) {
+                $tx->prepare('UPDATE wallet_requests SET status = ?, txn_ref = ?, processed_at = ? WHERE id = ?')
+                    ->execute([$status, $txnRef, $done, $id]);
+            } else {
+                $tx->prepare(
+                    'INSERT INTO wallet_requests (user_id, type, method, amount, status, txn_ref, processed_at)
+                     VALUES (?, "deposit", ?, ?, ?, ?, ?)'
+                )->execute([(int) $user['id'], $method, $amount, $status, $txnRef, $done]);
+                $id = (int) $tx->lastInsertId();
+            }
             $out = ['request_id' => $id, 'status' => $status];
             if ($auto) {
                 $out['wallet_balance'] =

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -6,9 +8,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app/theme.dart';
 import '../controllers/app_session.dart';
 import '../services/api_service.dart';
+import '../services/upi_service.dart';
 
 /// UPI / QR Payment checkout screen wired to real installed UPI apps
-/// and POST /api/v1/wallet/deposit-request (manual UTR verification).
+/// and POST /api/v1/wallet/deposit-request. On Android the UPI app hands back the UTR itself.
 class PaymentQrScreen extends StatefulWidget {
   const PaymentQrScreen({super.key});
 
@@ -21,12 +24,14 @@ class _InstalledUpiApp {
   final String label;
   final String asset;
   final String scheme;
+  final String package;
 
   const _InstalledUpiApp({
     required this.method,
     required this.label,
     required this.asset,
     required this.scheme,
+    required this.package,
   });
 }
 
@@ -36,7 +41,8 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
   bool _checkingApps = true;
   bool _anyUpiAvailable = false;
   String _selectedMethod = 'upi_auto';
-  bool _upiLaunched = false;
+  bool _paying = false;
+  AppLifecycleListener? _resume;
   List<_InstalledUpiApp> _availableApps = [];
 
   static const _candidates = <_InstalledUpiApp>[
@@ -45,18 +51,21 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
       label: 'google_pay',
       asset: 'assets/images/googlepay.png',
       scheme: 'tez://upi/pay',
+      package: 'com.google.android.apps.nbu.paisa.user',
     ),
     _InstalledUpiApp(
       method: 'phonepe',
       label: 'phonepe',
       asset: 'assets/images/phonpe.png',
       scheme: 'phonepe://pay',
+      package: 'com.phonepe.app',
     ),
     _InstalledUpiApp(
       method: 'paytm',
       label: 'paytm',
       asset: 'assets/images/paytm.png',
       scheme: 'paytmmp://pay',
+      package: 'net.one97.paytm',
     ),
   ];
 
@@ -68,6 +77,7 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
 
   @override
   void dispose() {
+    _resume?.dispose();
     _utrCtrl.dispose();
     super.dispose();
   }
@@ -98,15 +108,9 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
   }
 
   Uri _buildUpiUri(String schemeBase, String upiId, int amount) {
-    final query = {
-      'pa': upiId,
-      'pn': 'Sara777',
-      'am': amount.toStringAsFixed(2),
-      'cu': 'INR',
-      'tn': 'Sara777 Add Funds',
-    };
-    final base = Uri.parse(schemeBase);
-    return base.replace(queryParameters: query);
+    // Written out by hand: some UPI apps do not read "+" as a space or "%40" as "@".
+    final note = Uri.encodeComponent('Sara777 Add Funds');
+    return Uri.parse('$schemeBase?pa=$upiId&pn=Sara777&am=$amount.00&cu=INR&tn=$note');
   }
 
   Future<void> _launchUpiApp({
@@ -114,39 +118,120 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
     required String schemeBase,
     required String upiId,
     required int amount,
+    String? package,
   }) async {
-    setState(() => _selectedMethod = method);
-    final uri = _buildUpiUri(schemeBase, upiId, amount);
+    if (_paying || _submitting) return;
+    setState(() {
+      _selectedMethod = method;
+      _paying = true;
+    });
+    UpiResult? result;
+    var opened = false;
     try {
-      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (ok && mounted) {
-        setState(() => _upiLaunched = true);
-        Get.snackbar(
-          'payment'.tr,
-          'Complete payment in your UPI app, then enter UTR / Transaction ID below to submit.',
-          snackPosition: SnackPosition.BOTTOM,
-          duration: const Duration(seconds: 4),
-        );
-      } else {
-        Get.snackbar(
-          'error'.tr,
-          'Could not open selected UPI app. Please scan QR & enter UTR below.',
-          snackPosition: SnackPosition.BOTTOM,
-        );
+      if (UpiService.supported) {
+        try {
+          result = await UpiService.pay(_buildUpiUri('upi://pay', upiId, amount), package: package);
+          opened = true;
+        } on PlatformException catch (_) {
+          // Falls back to a plain link, which gives no answer.
+        } on MissingPluginException catch (_) {}
+      }
+      if (!opened) {
+        final back = _nextResume();
+        opened = await launchUrl(_buildUpiUri(schemeBase, upiId, amount), mode: LaunchMode.externalApplication);
+        if (opened) await back;
       }
     } catch (_) {
+      opened = false;
+    } finally {
+      _resume?.dispose();
+      _resume = null;
+      if (mounted) setState(() => _paying = false);
+    }
+    if (!mounted) return;
+    if (!opened) {
       Get.snackbar(
         'error'.tr,
-        'Unable to launch UPI app. Please scan QR & enter UTR below.',
+        'Unable to open the UPI app. Please scan the QR & enter the UTR below.',
         snackPosition: SnackPosition.BOTTOM,
       );
+      return;
+    }
+    final reference = result?.reference;
+    if (reference != null) _utrCtrl.text = reference;
+    if (result != null && result.success && reference != null) {
+      await _submitDeposit(amount);
+    } else {
+      await _askPaid(amount);
     }
   }
 
-  Future<void> _submitDeposit(int amount) async {
+  /// Completes when the player comes back to this app.
+  Future<void> _nextResume() {
+    final done = Completer<void>();
+    var left = false;
+    _resume = AppLifecycleListener(
+      onInactive: () => left = true,
+      onResume: () {
+        if (left && !done.isCompleted) done.complete();
+      },
+    );
+    return done.future;
+  }
+
+  /// The UPI app gave no clear answer. Without this a payment would leave no trace on the server.
+  Future<void> _askPaid(int amount) async {
+    final choice = await Get.dialog<String>(
+      AlertDialog(
+        title: Text('Did you pay ₹$amount?'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Enter the 12-digit UTR from your UPI app and the money is added to your wallet right away.'),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _utrCtrl,
+              decoration: const InputDecoration(labelText: 'UTR / Transaction ID'),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Get.back(result: 'utr'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1750E1),
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Add to wallet'),
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () => Get.back(result: 'no_utr'),
+                child: const Text('I paid, but I do not have the UTR', textAlign: TextAlign.center),
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () => Get.back(result: 'unpaid'),
+                child: const Text('I did not pay', style: TextStyle(color: Colors.black54)),
+              ),
+            ),
+          ]),
+        ),
+      ),
+      barrierDismissible: false,
+    );
+    if (!mounted) return;
+    if (choice == 'utr') await _submitDeposit(amount);
+    if (choice == 'no_utr') await _submitDeposit(amount, withoutUtr: true);
+  }
+
+  Future<void> _submitDeposit(int amount, {bool withoutUtr = false}) async {
     if (_submitting) return;
-    final utr = _utrCtrl.text.trim();
-    if (utr.length < 6) {
+    final utr = withoutUtr ? '' : _utrCtrl.text.replaceAll(RegExp(r'\s'), '');
+    if (!withoutUtr && utr.length < 6) {
       Get.snackbar(
         'error'.tr,
         'Please enter a valid UTR / Transaction ID (min 6 characters) after completing payment.',
@@ -161,7 +246,7 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
       final data = await session.api.post('/wallet/deposit-request', {
         'amount': amount,
         'method': _selectedMethod,
-        'txn_ref': utr,
+        if (!withoutUtr) 'txn_ref': utr,
       });
       final added = data is Map && data['status'] == 'approved';
       if (added) await session.refreshProfile();
@@ -171,7 +256,7 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
           'payment'.tr,
           added
               ? '₹$amount added to your wallet (UTR: $utr).'
-              : 'Deposit request of ₹$amount submitted (UTR: $utr). Balance will be added once payment is verified.',
+              : 'Deposit request of ₹$amount sent. The balance is added once the payment is verified.',
           snackPosition: SnackPosition.BOTTOM,
           duration: const Duration(seconds: 4),
         );
@@ -179,7 +264,11 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
     } on ApiException catch (e) {
       Get.snackbar('error'.tr, e.message, snackPosition: SnackPosition.BOTTOM);
     } catch (_) {
-      Get.snackbar('error'.tr, 'Server unreachable', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'error'.tr,
+        'Server unreachable. Please press Submit again.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -322,6 +411,7 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
                         schemeBase: app.scheme,
                         upiId: session.upiId,
                         amount: amount,
+                        package: app.package,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -346,11 +436,9 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
                 const SizedBox(height: 18),
                 TextField(
                   controller: _utrCtrl,
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     labelText: 'UTR / Transaction ID *',
-                    hintText: _upiLaunched
-                        ? 'Enter 12-digit UTR from payment receipt'
-                        : 'Enter UTR / Transaction ID after paying',
+                    hintText: 'Enter 12-digit UTR after paying',
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -376,7 +464,10 @@ class _PaymentQrScreenState extends State<PaymentQrScreen> {
                           ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: _submitting ? null : () => _askPaid(amount),
+                  child: const Text('I paid, but I do not have the UTR'),
+                ),
                 const Text(
                   'Note: Enter the correct UTR / Transaction ID of your payment.',
                   textAlign: TextAlign.center,
